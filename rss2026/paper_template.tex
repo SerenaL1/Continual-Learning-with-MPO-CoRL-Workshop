@@ -1,0 +1,827 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{times}
+
+% numbers option provides compact numerical references in the text. 
+\usepackage[numbers]{natbib}
+\usepackage{multicol}
+\usepackage[draft]{hyperref}
+\usepackage{amsmath, amsthm}
+\usepackage{amssymb}
+
+\usepackage{algorithm}
+\usepackage{stfloats}
+\usepackage{algpseudocode}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{bm}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{enumitem}
+% \usepackage{hyperref}
+\usepackage{cleveref}
+\usepackage{wrapfig}
+\usepackage{booktabs}
+% \usepackage[font=small,skip=4pt]{caption} % Remove giant spaces between figures and captions
+% \setlength{\parindent}{0pt}
+% \setlength{\parskip}{3pt}
+% \setlist[itemize]{noitemsep,topsep=2pt}
+
+\newcommand{\vect}[1]{\bm{#1}}
+\newcommand{\vtheta}{\vect{\theta}}
+\newcommand{\vphi}{\vect{\phi}}
+
+% \pdfinfo{
+%    /Author (Homer Simpson)
+%    /Title  (Robots: Our new overlords)
+%    /CreationDate (D:20101201120000)
+%    /Subject (Robots)
+%    /Keywords (Robots;Overlords)
+% }
+
+\usepackage{xcolor}
+\newcommand{\sorina}[1]{\textcolor{magenta}{[Sorina: #1]}}
+
+
+
+\newcommand{\serena}[1]{\textcolor{blue}{Serena: #1}}
+\usepackage{bm}
+
+% \raggedbottom
+% \setlength{\intextsep}{5pt}
+% \setlength{\textfloatsep}{5pt}
+% \setlength{\floatsep}{5pt}
+% \setlength{\abovecaptionskip}{4pt}
+% \setlength{\belowcaptionskip}{0pt}
+
+\begin{document}
+
+% paper title
+\title{A Component-Level Study of Off-policy Algorithms in  Continual Reinforcement Learning}
+
+% You will get a Paper-ID when submitting a pdf file to the conference system
+% \author{Author Names Omitted for Anonymous Review. Paper-ID 2991}
+
+\author{
+\IEEEauthorblockN{
+Serena Liu\IEEEauthorrefmark{1}\IEEEauthorrefmark{2},
+Kris De Asis\IEEEauthorrefmark{4},
+Harley Wiltzer\IEEEauthorrefmark{5},
+Elena-Sorina Lupu\IEEEauthorrefmark{4}\IEEEauthorrefmark{2}
+}
+\IEEEauthorblockA{
+\IEEEauthorrefmark{1}Harvard University\\
+\IEEEauthorrefmark{2}Jet Propulsion Laboratory, California Institute of Technology\\
+\IEEEauthorrefmark{3}California Institute of Technology\\
+\IEEEauthorrefmark{4}Openmind Research Institute \\
+\IEEEauthorrefmark{5}McGill University \& Mila\\
+}
+}
+
+%\author{\authorblockN{Michael Shell}
+%\authorblockA{School of Electrical and\\Computer Engineering\\
+%Georgia Institute of Technology\\
+%Atlanta, Georgia 30332--0250\\
+%Email: mshell@ece.gatech.edu}
+%\and
+%\authorblockN{Homer Simpson}
+%\authorblockA{Twentieth Century Fox\\
+%Springfield, USA\\
+%Email: homer@thesimpsons.com}
+%\and
+%\authorblockN{James Kirk\\ and Montgomery Scott}
+%\authorblockA{Starfleet Academy\\
+%San Francisco, California 96678-2391\\
+%Telephone: (800) 555--1212\\
+%Fax: (888) 555--1212}}
+
+
+% avoiding spaces at the end of the author lines is not a problem with
+% conference papers because we don't use \thanks or \IEEEmembership
+
+
+% for over three affiliations, or if they all won't fit within the width
+% of the page, use this alternative format:
+% 
+%\author{\authorblockN{Michael Shell\authorrefmark{1},
+%Homer Simpson\authorrefmark{2},
+%James Kirk\authorrefmark{3}, 
+%Montgomery Scott\authorrefmark{3} and
+%Eldon Tyrell\authorrefmark{4}}
+%\authorblockA{\authorrefmark{1}School of Electrical and Computer Engineering\\
+%Georgia Institute of Technology,
+%Atlanta, Georgia 30332--0250\\ Email: mshell@ece.gatech.edu}
+%\authorblockA{\authorrefmark{2}Twentieth Century Fox, Springfield, USA\\
+%Email: homer@thesimpsons.com}
+%\authorblockA{\authorrefmark{3}Starfleet Academy, San Francisco, California 96678-2391\\
+%Telephone: (800) 555--1212, Fax: (888) 555--1212}
+%\authorblockA{\authorrefmark{4}Tyrell Inc., 123 Replicant Street, Los Angeles, California 90210--4321}}
+
+
+\maketitle
+
+\begin{abstract}
+This paper investigates the performance of off-policy actor-critic reinforcement learning algorithms, Maximum aposteriori Policy Optimisation (MPO) and Soft Actor-Critic (SAC), under changing environment dynamics, without knowledge of when such changes happen. We hypothesize that inaccurate critic predictions are a major contributor to performance degradation in continual learning. Preliminary simulations on a simulated quadruped locomotion task suggest that retaining experiences collected under previous environment dynamics leads to persistent critic overestimation, particularly at higher discount factors. Motivated by these observations, we propose a meta-learning approach using gradient bandits to adapt the discount factor and trace decay throughout learning. Preliminary results suggest that different discount horizons may be beneficial at different stages of adaptation, and we plan to evaluate the joint adaptation of both parameters in simulation and on hardware for the full paper.
+\end{abstract}
+
+\IEEEpeerreviewmaketitle
+
+\section{Introduction}
+
+% {\color{red} We expect this Stage 1 submission to be a semi-complete paper; while the problem statement, hypotheses, and methodology must be fully fleshed out, it is expected that experiments or empirical validations will be missing or preliminary. The core of the manuscript must lay out the proposed methods, detailing the insights to be gained (even in the event of negative results). }
+
+% The Big World Hypothesis states that the world is orders of magnitude more complex than the agent interacting with it, and the agent must learn continually, retaining what's currently important and discarding what's no longer useful \cite{javed2024bigworld}.
+
+The need for continual learning (CL) is especially evident in robotics, where hardware wear and changing system dynamics create non-stationarity. Simulators are primary tools for learning control policies before hardware deployment~\cite{Hwangbo_2019, Miki_2022, Kaufmann_2023, Egli_2022}, yet they are nonetheless approximations of physical systems and may not fully capture the real world dynamics~\cite{10.3389/frobt.2022.799893}. Furthermore, trained policies are often frozen upon deployment, preventing adaptation to both the simulation-to-reality gap and subsequent changes in dynamics overtime.
+% \sorina{mention that typically simulators are idealized versions of the hardware. }
+
+Recent work investigating to adapt simulation-learned policies in changed environment dynamics or on hardware found agents to exhibit performance degradation, unlearning a good policy~\cite{as2026whatmatters}. Existing approaches apply procedural fixes by tuning the composition of an experience replay at the start of continual learning under new dynamics, delaying actor updates, or lowering the learning rate at deployment ~\cite{wu2025simlauncher, as2026whatmatters}. However, such approaches require knowledge of when an explicit change in dynamics occur. Real world variations may occur gradually without well defined boundaries, which limits the applicability of approaches requiring boundaries between one dynamics and another.
+
+% The question becomes: what algorithmic designs help agents continuously adapt when learning transitions from one environment dynamics to a different set of dynamics, without knowing when such transitions happen?
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{rss2026/figures/task.png}
+    \caption{The Open Ant quadruped in simulation and hardware, and the back-and-forth locomotion task. The reward direction reverses when the robot reaches the boundary of radius $r$.}
+    \label{fig:main_figure}
+\end{figure}
+
+\subsection{Contributions}
+
+We investigate the performance of two off-policy algorithms with replay buffer, Soft Actor-Critic (SAC) and Maximum aposteriori Policy Optimisation (MPO), when learning the same task while transitioning between two environments with different dynamics. 
+Observing performance degradation and overestimated critic predictions at higher discount factors, we propose
+online adaptation of the discount factor $\gamma$ and the trace decay $\lambda$ to restore critic accuracy and recover performance following dynamics changes, with evaluation in simulation and on hardware.
+% We investigate how to re-establish the critic's accuracy under these mixed environment dynamics.
+% requires a change in the agent's optimization objective, or whether it's sufficient to adjust the balance between observed rewards and bootstrapped value estimation in the learning target.
+% We adopt a meta-learning framework to adapt the discount factor and $\lambda$ online, with the aim of improving the critic's accuracy.
+% We evaluate our results in both simulation and on hardware.
+
+\subsection{Hypothesis}\label{sec:hypothesis}
+\textbf{H1:} After a switch from E1 to E2, the inability for the critic's value estimations to contract toward the true return is a cause of the drop in performance in MPO and SAC. 
+
+% 100 variations of E1 and E2
+
+\textbf{H2:} Meta-learning the parameters that appear in the estimation of the action-value function, including the discount factor $\gamma$ and $\lambda$, reduces this prediction error and allows the critic to recover faster than the best fixed setting, measured by average reward per step, which does not depend on $\gamma$.
+
+\textbf{H3:} The benefit carries over when E2 is physical hardware: adaptive parameters enable faster performance recovery than the best fixed setting on Open Ant.
+% \textbf{Main contributions:}
+% \begin{itemize}
+%   \item \textbf{A continual sim-to-real problem setting and metric.} We study an agent that
+%   learns in one continuing MDP and keeps learning in a second one with different dynamics,
+%   without being told that the switch happened. We measure success by the gain of continuing
+%   to learn over zero-shot sim-to-real transfer from the same policy.
+
+%   \item \textbf{An empirical study across algorithms and discount factors.} On the Open Ant
+%   quadruped, we compare PPO, SAC, and MPO over eight discount factors
+%   ($\gamma \in [0.82, 0.99]$). We show that replay-buffer methods (SAC, MPO) degrade
+%   increasingly with $\gamma$ after the switch, while on-policy PPO does not.
+
+%   \item \textbf{A component-level diagnostic methodology.} Attribute a learning failure to a specific
+%   algorithmic component.
+  
+% \end{itemize}
+
+\section{Methods}
+
+\subsection{Problem Statement}
+
+Consider two MDPs $\mathcal{E}_i = (\mathcal{S}, \mathcal{A}, P_i, r_i, \gamma)$,
+$i \in \{1,2\}$, sharing state and action spaces but differing in dynamics. An agent learns a policy $\pi_{\vtheta}: \mathcal{S} \to \mathcal{A}$
+and a value function $v_{\vphi}: \mathcal{S} \to \mathbb{R}$ (or $q_{\vphi}$), where $\vtheta$ and $\vphi$ denote the learnable parameters 
+of the policy and value function, respectively. The agent interacts
+with $\mathcal{E}_1$ for $N_1$ steps, then continues learning  in $\mathcal{E}_2$
+for $N_2$ steps without being told that a switch occurred. 
+Example pairings are
+simulation--hardware, two simulators with different physical parameters, or two different hardware environments.
+
+We investigate MPO and SAC. Both learn $\pi_{\vtheta}$ and a value function $v_{\vphi}$ or an action-value function $q_{\vphi}$, but they differ in how they process data, update the policy and the critic, and the exploration strategy.
+
+
+\subsection{Experimental Design Choices}
+
+\paragraph{Choice of off-policy RL algorithms with replay buffer}
+
+Off-policy RL algorithms with experience replay improve sample
+efficiency by reusing transitions collected under previous iterations of the policy~\cite{DBLP:journals/corr/MnihKSGAWR13}.
+This is particularly desirable in robotics, where physical interaction data is slow and expensive to collect~\cite{DBLP:journals/corr/abs-2102-02915}. However, in continual learning, 
+replay buffers may retain
+transitions collected under previous environment dynamics that could disrupt disrupting adaptation~\Cref{sec:replay_buffer}.
+
+\paragraph{Choice to meta-learn the parameters of the critic}
+
+The accuracy of the critic plays an important role in the performance of overall learning algorithm~\cite{fujimoto2018addressingfunctionapproximationerror}, as demonstrated in~\Cref{sec:replay_buffer}.
+In continual learning, the critic must adapt its predictions to accurately estimate returns under changing environment dynamics. Consider the $n$-step bootstrapped target for training the critic,
+\begin{equation}
+y_t^{(n)} =
+\sum_{k=0}^{n-1}\gamma^k r_{t+k}
++ \gamma^n \bar{Q}(s_{t+n}),
+\end{equation}
+where $\gamma \in [0,1]$ is the discount factor and $\bar{Q}(s_{t+n})$  is the bootstrapped value estimate at a future state. 
+
+A larger $n$ incorporates more observed rewards and relies less on potentially inaccurate value estimates, but may introduce greater variance.
+The forward view of TD($\lambda$) addresses the bias-variance trade-off by constructing a weighted average of multi-step returns:
+\begin{equation}
+y_t^\lambda =
+(1-\lambda)\sum_{n=1}^{\infty}
+\lambda^{n-1}y_t^{(n)}.
+\end{equation}
+where the trace decay $\lambda$ controls the degree of bootstrapping~\cite{sutton2018reinforcement}. The choice of $\lambda$ can thus reflect the confidence in the critic's value estimates~\cite{10.1007/BF00992697}.
+
+Both $\gamma$ and $\lambda$ influences the critic's learning target and its reliance on bootstrapped value estimates. We propose to adapt these two hyperparameters of the value function throughout learning, denoted by $\gamma_t$ and $\lambda_t$. Although other hyperparameters present in the value function, like the critic's learning rate, also play an important role in learning~\cite{kearney2018tidbdadaptingtemporaldifferencestepsizes}, this work focuses on these two parameters.
+
+% A typical update rule for the critic with weights $\mathbf{w}$ using eligibility trace is
+% \begin{equation}\label{eq:semigradient_td_lambda}
+% \begin{aligned}
+% & \mathbf{z} \leftarrow \gamma \lambda \mathbf{z}+\nabla \hat{v}(s, \mathbf{w}) \\
+% & \delta \leftarrow R+\gamma \hat{v}\left(s^{\prime}, \mathbf{w}\right)-\hat{v}(s, \mathbf{w}) \\
+% & \mathbf{w} \leftarrow \mathbf{w}+\alpha \delta \mathbf{z}
+% \end{aligned}
+% \end{equation}
+% \sorina{make sure we use the same parameters for v, such as $\phi$}
+% where $\gamma\in [0, 1]$ is the discount factor, $\lambda$ is the trace, $s$ is the state, $s'$ is the next state, $\alpha$ is the step size.
+
+% Even if the step size $\alpha$ plays an important role in learning and extensive prior work addressed this [], this paper focuses on only two parameters.
+When transitioning from $\mathcal{E}_1$ to  $\mathcal{E}_2$, the critic can substantially overestimate the returns while the replay buffer still contains $\mathcal{E}_1$ transitions. Since the critic's predictions were learned under the previous environment dynamics, its bootstrapped predictions might not accurately represent the true returns of $\mathcal{E}_2$. 
+% \textcolor{red}{problem: need to justify why it never recovers, even when buffer transitions have more sim2 data??}. 
+Although we demonstrate that reducing the discount factor can reduce the reliance on this estimation error, a smaller $\gamma$ leads to a smaller planning horizon, and may lead to suboptimal policies and myopic behavior, where the agent chooses small, immediate gains~\cite{ijcai2016p626}.
+
+Therefore, different discount factors and degrees of bootstrapping may be desirable at different stages of learning to dynamically adjust for critic inaccuracies while still learning a long-sighted goal that accumulates rewards into the future (which we encourage through the use of an undiscounted estimator of average reward in the construction of the meta-objective, described below)~\cite{623201}. 
+% \sorina{different discount factors and degrees of bootstrapping may be desirable at different stages of learning, depending on the accuracy of the critic's predictions and the time horizon required by the task}
+
+
+\paragraph{Choice of meta-learning the discount factor with multi-armed bandit}
+We propose to use a non-stationary multi-armed bandit (MAB) approach to dynamically adjust the discount factor used in the critic learning updates of MPO and SAC. We define a set of $K$ candidate discount factors 
+$\mathcal{A}_\gamma=\{\gamma_1,...,\gamma_K\}$, each corresponding 
+to an arm of the bandit, and each with a corresponding numerical preference
+$H_j(\gamma) \in \mathbb{R}$ that is maintained; We define an arm-pulling interval of $N$ environment steps. 
+
+
+At the beginning of each bandit iteration $k$, a discount factor $\gamma^{(k)}$ is sampled, and the probability to select $\gamma_i$ is given by the softmax distribution
+\[
+p_k(\gamma_i) =
+\frac{e^{H_k(\gamma_i)}}
+{\sum_{j=1}^{K} e^{H_k(\gamma_j)}}.
+\]
+At the end of the interval, we compute the undiscounted 
+average reward attained by the agent in that iteration:
+\[
+R_k = \frac{1}{N}
+\sum_{t=(k-1)N+1}^{kN} r_t.
+\]
+This serves as the meta-objective, analogous to using a reference discount factor of $\gamma=1$ in~\cite{xu2018metagradientreinforcementlearning}. The preferences are then updated according to the gradient 
+bandit algorithm:
+\[
+H_{k+1}(\gamma^{(k)}) =
+H_k(\gamma^{(k)}) +
+\alpha(R_k-\bar{R}_k)
+(1-p_k(\gamma^{(k)})),
+\]
+\[
+H_{k+1}(\gamma_i) =
+H_k(\gamma_i) -
+\alpha(R_k-\bar{R}_k)p_k(\gamma_i),
+\quad \forall \gamma_i\neq\gamma^{(k)},
+\]
+where $\alpha$ is the learning rate, and $\bar{R}_k$ is a running reward baseline shared across 
+all arms updated by
+\[
+\bar{R}_{k+1} =
+\bar{R}_k +
+\beta_k(R_k-\bar{R}_k),
+\quad \text{where} \quad
+\beta_k = \max\left(\beta,\frac{1}{k}\right).
+\]
+
+We chose a time-dependent step size for updating the reward baseline, so that roughly equal weights are assigned to initially observed rewards while allowing the baseline to remain sensitive to new rewards in the long run (once $\beta_k=\beta$, the 
+contributions of past rewards decay exponentially to allow the baseline to keep up with possible performance changes in continual learning).
+
+\paragraph{Joint meta-learning of $\gamma$ and $\lambda$ with multi-armed bandits}
+Extending the approach above, we simultaneously adapt $\gamma$ and the trace parameter $\lambda$ by introducing a second gradient bandit with values $\mathcal{A}_{\lambda}=\{\lambda_1,...,\lambda_L\}$.
+The two bandits now have separate preferences
+$H_k(\gamma_i)$ and $H_k(\lambda_j)$. At the beginning of each bandit
+iteration $k$, $\gamma^{(k)}$ and $\lambda^{(k)}$ are sampled from their respective distributions and are pulled for the same interval.
+
+Using a shared reward baseline $\bar{R}$ for both bandits may lead to incorrect credit assignment, since poor performance resulting from an arm selection in one bandit may be attributed to the arm selected by the other. Similar to the action-dependent baselines in~\cite{DBLP:journals/corr/abs-1803-07246} and the multi-agent credit assignment in~\cite{DBLP:journals/corr/FoersterFANW17}, we maintain a reward baseline for each bandit, conditioned on the arm selected by the other bandit.
+\[
+\bar{R}_k^\gamma(\lambda_j),
+\quad j=1,\ldots,L, \qquad \bar{R}_k^\lambda(\gamma_i),
+\quad i=1,\ldots,K.
+\]
+For example, $\bar{R}_k^\gamma(\lambda_j)$ is the
+baseline used to update the $\gamma$ bandit when $\lambda_j$ is selected simultaneously, computed using the past intervals in which $\lambda_j$ was selected across all $\gamma$ selections.
+The preferences are updated by
+\[
+H_{k+1}(\gamma_i) \mathrel{+}=
+\alpha_\gamma
+\left(R_k-\bar{R}_k^\gamma(\lambda^{(k)})\right)
+\left(\mathbf{1}_{\gamma_i=\gamma^{(k)}}-
+p_k(\gamma_i)\right)
+\]
+\[
+H_{k+1}(\lambda_j) \mathrel{+}=
+\alpha_\lambda
+\left(R_k-\bar{R}_k^\lambda(\gamma^{(k)})\right)
+\left(\mathbf{1}_{\lambda_j=\lambda^{(k)}}-
+p_k(\lambda_j)\right)
+\]
+Where $\mathbf{1}_{x=y}$ is 1 if $x=y$ and 0 otherwise.
+
+% \serena{If the other bandit's selected arm has never been
+% pulled before, the corresponding conditional baseline
+% is initialized to $R_k$ without updating the preferences.
+
+\paragraph{Choice of embedding the discount factor in critic}
+As the bandit alternates between values of $\gamma$, the critic is trained to successively approximate action-value functions that correspond to different discount horizons. To address this non-stationarity, we utilize an approach similar to
+~\cite{xu2018metagradientreinforcementlearning} and condition the action-value function on $\gamma$ via a learned embedding:
+\[
+Q_{\phi}^\gamma(s,a) = Q_{\phi}([s;e_\gamma],a),
+\qquad e_\gamma = \text{W}_\gamma \gamma,
+\]
+where $\text{W}_\gamma$ is optimized along with the critic parameters through backpropagation. This allows the critic to approximate action-value functions that corresponds to different discount factors, which can be desirable in the bandit setting where $\gamma$ could change abruptly between consecutive pulls. Doing so can reduce the need for the critic to relearn, or catch up, each time a different discount factor is selected.
+
+\paragraph{Experimental comparisons}
+To isolate the contributions of adapting $\gamma$ and $\lambda$,
+we compare four settings: both parameters fixed, adaptive
+$\gamma$ only, adaptive $\lambda$ only, and joint adaptation
+of both parameters. Each setting is evaluated under identical dynamics and interaction budgets. Fixed parameters
+are selected through a hyperparameter sweep for their coresponding best settings. We additionally compare against evaluation in $\mathcal{E}_2$ without continued learning.
+
+% we chose to use a constant step-size parameter $\alpha$ in the update rule for updating each preference, since 
+% and to provide the ??? exponential recency-weighted average without initial bias??/ information of which discount factor is used to the critic network as an input. We make the following design decisions: 
+
+
+% We chose to meta-learn two of the parameters that are part of the learning rule of the value function for two reasons. First, as shown in the Results section (put section here), the accuracy of the value function plays a role in the overall performance. Second, we attempt to give a theoretical explanation of the influence of $\gamma$.
+% In our set up of continual learning, during the $\mathcal{E}_1$ and $\mathcal{E}_2$ transition, at a timestep $t$, the buffer composition is $x_t \%$ Sim 1, $(1-x_t)\%$ Sim 2. 
+% \\
+% % The approximation $y$ formed in each step thus is approximating a mixture-ratio-dependent $Q^\pi_{P_\text{mix}}$. 
+% The transition probabilities thus changes as the buffer composition change over time, with $t+1$ giving rise to $P_{\text{mix,t+1}}$.
+% \[
+% P_{\text{mix,t}}(s' \mid s,a)= x_tP_1 + (1-x_t)P_2
+% \]
+% We then relate the changing transition probabilities with $\gamma$: the expected return, $V^\pi$, can be written as
+% \[
+% V^\pi = R^\pi + \gamma P^\pi V^\pi
+% \]
+% If a new $\gamma_p$ is applied, the relative discount gap is $\epsilon = \frac{\gamma - \gamma_p}{\gamma}$
+% \[
+% V^\pi =R_\pi + \gamma_p T_\pi V^\pi \quad \gamma_p T_\pi=\gamma[(1-\epsilon)T_\pi + \epsilon T_{zero}]
+% \]
+% Thus, by reducing $\gamma$, we have a new transition matrix 
+% \[T_{new} = (1-\epsilon)T^\pi + \epsilon T_{zeros}\]
+% \cite{pmlr-v202-rathnam23a} provides proof that this is equivalent to 
+% \[T_{new} = (1-\epsilon)T^\pi + \epsilon T_{prior}\]
+% where $T_{prior}$ is a uniform prior, and $T_{MLE}$ is the observed transition matrix.  
+% Therefore, 
+% \[
+% R+\gamma(1-\epsilon)T^\pi V^\pi  \equiv   R + \gamma[(1-\epsilon)T^\pi +\epsilon T_{prior}]V^\pi
+% \]
+% \textcolor{blue}{Planning under a lower $\gamma$ produces an identical $\pi^*$ as planning using any prior on the transition matrix that has the same distribution for all states and actions.}~\cite{pmlr-v202-rathnam23a}
+% \\
+% Therefore, for a changing $T^\pi$, the inclusion of $T_{prior}$ makes T tend toward a uniform transition matrix. \textcolor{blue}{\cite{pmlr-v202-rathnam23a} further identifies this is also a prior with stronger regularization on $(s,a)$ pairs with more transition data.}. Although it's typically undesirable to regularize $(s,a)$ pairs with more transition data, we argue this is precisely what is needed in the continual learning setting.
+
+% During the transient stage when first transitioning to Sim 2, we've established that $T$ changes every time new transitions are added to the buffer. A lowered $\gamma$ thus functions like changing the transition matrix at each timestep, $T_t$, by a factor $T_{reg}$, which allows less extreme changes in $T$ from one step to teh next. We argue this more gradual shift in $T$ in the value function the critic learns towards is what reduces critic errors.
+% $Q^\pi$ is defined as the true expected return if the agent takes $a$, in $s$, and continues following the current policy $\pi$. 
+ % \[
+ % Q^\pi(s,a) = \sum_{s',r}P(s',r \mid s,a) \left[r+\gamma \sum_{a'}\pi (a' \mid s') Q^\pi(s',a')\right]
+ % \]
+ % For model-free algorithms where $P(s',r \mid s,a)$ is not known, the true $Q^\pi$ often uses a single next state
+ % \[
+ % y = r + \gamma \mathbb{E}_{a \sim \pi} \left[Q_{\phi'}(s_{t+1},a^\pi)\right]
+ % \]
+
+
+\section{Results}
+
+\subsection{Test Platform and Task}
+
+As an experimental platform, we use the Open Ant, a 4-legged
+quadruped robot with 8 actuated joints~\cite{lupu2026openantrobotplatform}, with a matching simulation model in MuJoCo. Here
+$\mathcal{E}_1$ is the simulation and $\mathcal{E}_2$ is either the hardware or a
+second simulation with different physical parameters. 
+The task is continuing:
+the robot moves back and forth indefinitely, receiving reward at each
+step. 
+The robot's observations $s \in \mathcal{S} \subset \mathbb{R}^{24}$ consist of
+joint positions, joint velocities, angular velocity and acceleration, as well as two components related to the reward and the heading, and the
+action $a \in \mathcal{A} \subset \mathbb{R}^{8}$ consists of
+joint position targets tracked by a proportional-derivative controller. 
+
+\subsection{Construction of the environments}
+% \begin{figure}[h]
+%     \centering
+%     \includegraphics[width=0.7\columnwidth]{rss2026/figures/45_hist_sim1_vs_sim2_next_state_disjoint_ckpt100k_g099_seed1.png}
+%     \caption{Next state reached when taking the same action in the same state in $\mathcal{E}_1$ vs in $\mathcal{E}_2$ \sorina{can be removed}}
+%     \label{fig:Transition-dynamics}
+% \end{figure}
+The ant robot's joints are driven by PD position actuators, which commands target angles that passes through a first-order low-pass filter with time constant $\tau$. 
+In $\mathcal{E}_1$, $\tau$ = 0.12, so 63\% of a commanded change is covered within one control step. In $\mathcal{E}_2$, $\tau$ = 0.40, so only 26\% of commanded change is covered within one step. The control step is $\Delta t = 0.12s$ for both environments. Additionally, the robot mass in $\mathcal{E}_2$ is 25.7\% higher, and the sliding friction coefficient of the robot is 
+increased by 33.3\%, as compared to $\mathcal{E}_1$
+% \sorina{mass and friction who it changes}
+Denote a transition collected in $\mathcal{E}_1$ as $(s_t^{(1)}, a_t^{(1)}, r_t^{(1)}, s_{t+1}^{(1)})$, and transition collected in $\mathcal{E}_2$ as $(s_t^{(2)}, a_t^{(2)}, r_t^{(2)}, s_{t+1}^{(2)})$. 
+By changing the time delay, for a given, fixed, state and action, a drastically different next state is produced in $\mathcal{E}_1$ vs $\mathcal{E}_2$.
+
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.9\columnwidth]{rss2026/figures/8_mpo_reward_qg_transitions_sim1_to_1M_seed1_v2.png}
+    \caption{Continual learning of MPO with $\gamma=0.99$, under three conditions: 
+(A) retaining both the trained network weights and replay buffer, (B) retaining only the replay buffer, and (C) retaining only the trained network weights. 
+Top to bottom: average reward, replay-batch composition, critic predictions compared with true returns $G$, and a zoomed view of critic predictions versus true returns during the first 20000 steps in $\mathcal{E}_2$. Retaining the $\mathcal{E}_1$ replay buffer causes substantial overestimation, yet discarding the buffer requires the agent to know when a new environment happens, which is not always practical in the real world. Dashed vertical line indicates environment transition.}
+    \label{fig:gamma99-mpo-trimmed}
+\end{figure}
+
+% \begin{figure}[t]
+%     \centering
+%     \includegraphics[width=0.9\columnwidth]{rss2026/figures/47_mpo_g099_loadall_weightsonly_bufferonly_sim2_20k_q_vs_g.png}
+%     \caption{MPO critic predictions versus true returns 
+% during the first 20,000 steps in $\mathcal{E}_2$, 
+% with $\gamma=0.99$. Retaining the $\mathcal{E}_1$ 
+% replay buffer leads to substantial overestimation, 
+% regardless of network initialization, yet discarding the buffer requires the agent to know when a new environment happens, which is not always practical in the real world.}
+%     \label{fig:buffer-vs-loadall-vs-loadweight}
+% \end{figure}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.9\columnwidth]{rss2026/figures/9_sac_reward_qg_transitions_sim1_to_1M_seed1.png}
+    \caption{SAC continual learning with $\gamma=0.99$ 
+under the same initialization conditions as 
+\Cref{fig:gamma99-mpo-trimmed}.}
+    \label{fig:gamma99-sac-trimmed}
+\end{figure}
+
+All experiments share the following assumptions:
+\begin{itemize}
+    \item \textbf{No domain randomization.} The agent is learning in $\mathcal{E}_1$ with fixed
+    physical parameters, so the policy is not made robust to the dynamics of
+    $\mathcal{E}_2$ in advance.
+    \item \textbf{Default hyperparameters.} Except those meta-learned, each algorithm's hyperparameters are not tuned.
+    \item \textbf{Only the dynamics change.} $\mathcal{E}_1$ and $\mathcal{E}_2$ share the state
+    and action spaces, reward function, and control step $\Delta t = 0.12$\,s. They
+    differ only in the dynamics (via actuator time constant $\tau$, friction, and mass).
+    \item \textbf{Interaction budget.} Each algorithm is trained in $\mathcal{E}_1$ until
+    its average reward plateaus. % CHECK: matches your runs?
+    \item \textbf{Continuing task.} No episode terminations or resets in either environment. % CHECK
+\end{itemize}
+% investigate 1-$\gamma$ from Kris
+
+\subsection{Investigating the Influence of Replay Buffer Content on Continual Learning}\label{sec:replay_buffer}
+
+
+We investigate the influence of the replay buffer for SAC and MPO, when learning in $\mathcal{E}_2$, by isolating effects from a $\mathcal{E}_1$ learned network from data collected from $\mathcal{E}_1$. \Cref{fig:gamma99-mpo-trimmed} demonstrates the following:
+
+\begin{enumerate}
+    \item CL with an $\mathcal{E}_1$-trained network and a retained replay buffer  
+    of off-policy data from $\mathcal{E}_1$ disrupts performance, with an inflated value estimation that does not approach the true return (Figure 2a, 3a). 
+
+    \item CL with a newly initialized network, but with a retained replay buffer of off-policy data from $\mathcal{E}_1$, also experiences performance collapse with an inflated value estimation (Figure 2b, 3b).
+
+    \item CL with a $\mathcal{E}_1$-trained network, but discarding off-policy 
+    data -- thus reinitializing a replay buffer to store only $\mathcal{E}_2$ 
+    data -- allows fast convergence and a critic that quickly stops overestimating (Figure 2c, 3c)
+
+    % \item Once $\mathcal{E}_1$ data leaves the buffer, an $\mathcal{E}_2$ policy achieving 
+    % a higher reward is eventually discovered, yet the policy remains 
+    % noisy and produces frequent instantaneous performance dips.
+\end{enumerate}
+
+
+
+Following our overall motivation that the agent should continue learning even in a new $\mathcal{E}_2$ environment, we investigate approaches that does not involve such re-initialization (for example discarding the replay buffer in the new environment).
+
+
+\subsection{Metrics}
+
+We define the average reward in environment $\mathcal{E}_1$ as
+$$
+\bar r_{\mathrm{learn}}^{(1)}(k) = \frac{1}{W}\sum_{t=k-W+1}^{k} r_{t},
+\qquad k = W,\dots,N_1 ,
+$$
+where $r_t$ is the reward received at step $t$ while learning in $\mathcal{E}_1$  and
+$W$ is the length of the averaging window in environment steps. We use $W = 1000$ steps
+throughout.
+
+For each algorithm and setting, we compare the expected average reward over the
+$N_2$ steps in $\mathcal{E}_2$ of the frozen and learning agents, both starting from $\pi_{\theta_{N_1}}$ 
+$$
+\bar r_{\mathrm{eval}}^{(2)} = \mathbb{E}\!\left[\frac{1}{N_2}\sum_{t=1}^{N_2} r^{\mathrm{eval}}_{t}\right],
+\qquad
+\bar r_{\mathrm{learn}}^{(2)} = \mathbb{E}\!\left[\frac{1}{N_2}\sum_{t=1}^{N_2} r^{\mathrm{learn}}_{t}\right],
+$$
+where the expectation is over seeds. 
+
+The continual learning gain is the
+relative improvement of the learning agent over zero-shot  transfer (no learning)
+\begin{equation}
+\label{eq:metric}
+\Delta_{\%} = 100 \cdot
+\frac{\bar r_{\mathrm{learn}}^{(2)} - \bar r_{\mathrm{eval}}^{(2)}}
+     {\left|\bar r_{\mathrm{eval}}^{(2)}\right|}.
+\end{equation}
+The metric $\Delta_{\%} > 0$ means continuing to learn outperforms deploying $\pi_{\theta_{N_1}}$ unchanged,
+and $\Delta_{\%} < 0$ means it performs worse.
+
+To compare critic accuracy across discount factors, we
+measure the following normalized prediction error, where normalization accounts for the effective discount horizon $1/(1-\gamma_t)$.
+\[
+\epsilon_t=(1-\gamma_t)
+\left|Q_t^{\gamma_t}(s_t,a_t)-G_t^{\gamma_t}\right|,
+\]
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\linewidth]{rss2026/figures/average_reward_by_gamma.png}
+    \caption{Performance of SAC and MPO with different discount factors for a back-and-forth task in two environments on the simulated Gymnasium Ant. The black line is the evaluation performance (agent learning in the first environment, without continuing to learn in the second environment). The continual learning gain, computed using~\eqref{eq:metric},  is presented at the top of each graph.}
+    \label{fig:gamma_dependency}
+\end{figure*}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.8\columnwidth]{rss2026/figures/mountain-car-qlearning_v2.png}
+    \caption{Mountain Car Q-learning performance across 
+different discount factors $\gamma$. The dashed line indicates the transition to $\mathcal{E}_2$, retaining the Q-table learned in $\mathcal{E}_1$.}
+    \label{fig:mountaincar-gamma}
+\end{figure}
+
+\subsection{Discount factor to guide critic learning}\label{sec:discount_factor}
+% \sorina{add figure from me}
+The discount factor $\gamma$ determines the time-scale of the agent's return, or cumulative reward. A discount factor $\gamma$ close to 1 gives a long-sighted goal, while $\gamma$ close to 0 prioritizes short-term goals and rewards (see~\Cref{fig:mountaincar-gamma}). 
+
+In the continual learning setting, the transition dynamics 
+differ between environments, such that 
+$P_1(s'\mid s,a) \neq P_2(s'\mid s,a)$. Consequently, 
+for a stored $\mathcal{E}_1$ transition 
+$(s_t^{(1)}, a_t^{(1)}, r_t^{(1)}, s_{t+1}^{(1)})$, 
+executing the same action from the same state in 
+$\mathcal{E}_2$ may result in a substantially different 
+next state. Constructing the $n$-step TD target
+\[
+y_t = \sum_{k=0}^{n-1}\gamma^k r_{t+k}
++ \gamma^n Q_{\phi'}(s_{t+n}, a_{t+n}^{\pi})
+\]
+using trajectories collected in $\mathcal{E}_1$ thus 
+introduces a potential bias in estimating the 
+expected return under $\mathcal{E}_2$, where bootstrapped value estimates are evaluated using states potentially unachievable under $\mathcal{E}_2$ dynamics.
+
+
+ With uniform sampling,  $\mathcal{E}_1$ transitions initially make up a large fraction of each sampled batch, which anchors the critic to be in the false belief for what next states will be achieved and consequently what actions are valuable.
+A lower $\gamma$ downweights the target's reliance on an unachievable bootstrap~\cref{fig:gamma_dependency}.
+For example, consider TD(5), with $\gamma = 0.99$, the bootstrap state weight is $\gamma^5 = 0.95$, so $y = r_{t:t+n}+0.95 Q_{\phi'}(s_{t:t+n},a^\pi_{t:t+n})$. . With $\gamma=0.87$, the weight is $\gamma^n =0.50$.
+\Cref{fig:gamma99-gamma87} demonstrates, even in the first $20,000$ steps of $\mathcal{E}_2$, by downweighting the bootstrap, the critic corrects itself, quickly approaching the true return (right column). In contrast, with a critic unable to self-correct, the overestimation in the long run builds up to an explosion in value prediction (left column).
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.9\columnwidth]{rss2026/figures/4-gammas-mposacv2.png}
+    \caption{Critic predictions versus true returns 
+for MPO (top) and SAC (bottom) during the first 20,000 
+steps in $\mathcal{E}_2$ across different discount 
+factors. Smaller $\gamma$ reduces critic overestimation.}
+    \label{fig:gamma99-gamma87}
+\end{figure}
+
+\subsection{Meta-learning the discount factor with multi-armed bandits}
+
+
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.9\columnwidth]{rss2026/figures/48_gradbandit_mpo_sac_reward_mean_sem.png}
+    \caption{Performance (top) and rolling discount-factor selection frequency (bottom) for gradient-bandit MPO (over 4 seeds) and SAC (over 2 seeds).}
+    \label{fig:gammaonly-bandit}
+\end{figure}
+
+When using a bandit to learn the discount factor, we observe the bandit exploring different discount factors before increasingly exploiting particular arms~\cref{fig:gammaonly-bandit}. For both algorithms, transitioning to $\mathcal{E}_2$ led to an initial increase in exploration of different $\gamma$'s. In the long run, MPO selected $\gamma=0.87$ most frequently. For SAC, the bandit initially favors the lowest $\gamma=0.82$, before gradually shifting towards $\gamma=0.97$.
+The latter suggests that a shorter discount horizon may be beneficial when first adapting to changed environment dynamics, while a longer horizon may become preferable later in training, which motivates adapting the discount factor.
+
+% \subsection{Meta-learning both the discount factor and $\lambda$ with multi-armed bandits}
+
+
+\section{Discussion}
+
+
+Findings: Our preliminary results support H1, suggesting that persistent critic overestimation contributes to performance degradation
+following changes in environment dynamics.
+For the full paper, we will evaluate H2 through independent and joint adaptation
+of $\gamma$ and $\lambda$ in simulation, and investigate whether these benefits transfer to hardware (H3).
+
+Expected insights: We seek to understand whether different degrees of bootstrapping are desirable at different stages of continual learning, and whether critic
+accuracy predicts performance recovery.
+If meta-learning does not outperform fixed parameters, our experiments will help distinguish whether this arises
+from limitations of the bandit-based adaptation mechanism or from limited benefits of dynamically adjusting the critic's learning targets.
+
+\clearpage
+\renewcommand{\url}[1]{}
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+
+
+% We apply the meta-gradient reinforcement learning framework of \cite{xu2018metagradientreinforcementlearning} to the critic learning step of MPO and SAC. We perform online adaptation for a discount factor used in critic learning, while evaluating the resulting critic updates using a fixed reference $\gamma$. In doing so, we seek to discover which training return is most useful in improving the critic's prediction accuracy under changing learning conditions, in reference to a fixed, long-horizon return. 
+
+
+
+
+
+% A valid update target can be constructed using a weighted sum of any combinations of different $n$-step returns, like $\frac{1}{4}G_{t:t+2}+\frac{3}{4}G_{t:t+6}$ as long as the weights are positive and sum to 1. The TD($\lambda$) algorithm averages averages all $n$-step returns, weighting each by $\lambda^{n-1}$ to create the $\lambda$-return: $G_t^\lambda = (1-\lambda) \sum_{n=1}^\infty \lambda^{n-1} G_{t:t+n}$
+
+
+
+
+
+% \paragraph{\textbf{Linear vs hyperbolic rate at which $\mathcal{E}_2$ data replaces $\mathcal{E}_1$ in the buffer}} 
+% \textcolor{blue}{Starting $\mathcal{E}_2$ with a full $\mathcal{E}_1$ buffer, such that each new $\mathcal{E}_2$ transition replaces an old $\mathcal{E}_1$ transition, correlates to less critic overestimation.} In the default setting, $\mathcal{E}_1$ is trained for 100k steps to obtain a buffer of size 100k, then continual learning in $\mathcal{E}_2$. In the tested setting, $\mathcal{E}_1$ is trained for 1 million steps so the buffer is full, and in continual learning in $\mathcal{E}_2$, each new transition replaces the oldest stored transition in the buffer.
+% \sorina{i don't think this is that important of a change to the algorithm, IMO.}
+
+
+% \begin{figure}[H]
+%     \centering
+%     \includegraphics[width=\columnwidth]{rss2026/figures/linear-hyperbolic-buffer.png}
+%     \vspace{-13pt}
+%     \caption{Starting MPO $\mathcal{E}_2$ with a buffer partially filled with 100k $\mathcal{E}_1$ transitions (left) versus starting with a buffer completely filled with 1 million $\mathcal{E}_1$ transitions, both at $\gamma = 0.99$. \sorina{why the number of transitions per batch looks different in the 2 cases? Also write pls the gamma and the algorithm always.}}
+%     \label{fig:lin-hyperbolic}
+% \end{figure}
+
+% \paragraph{\textbf{Temperature growth: }} 
+% \textcolor{blue}{Higher temperature learning rate leads to a faster policy recovery in $\mathcal{E}_2$, but doesn't fix the initial critic, temperature, and policy collapse}. For the temperature $\eta$ in the E-step of MPO, $\eta*$ can be computed by minimizing the function 
+% \[g(\eta) = \eta\epsilon + \eta \int \mu(s)\log \int \pi(a\mid s,\theta_i)e^{Q_i /\eta} da ds\]
+% In implementation, it is updated via loss
+% \[
+% \mathcal L_\eta
+% =
+% \eta\epsilon
+% +
+% \eta\log\left(
+% \frac{1}{N}\sum_{i=1}^{N}e^{{Q_i/\eta}}
+% \right)\]
+% \[
+% \eta_{t+1}
+% =
+% \eta_t-\alpha_\eta
+% \frac{\partial\mathcal L_\eta}{\partial\eta} = \epsilon - D_{KL}(w \Vert u), \quad u = \frac{1}{N}\]
+% where $N$ actions are sampled from the target policy, and $
+% \frac{\partial\mathcal L_\eta}{\partial\eta}
+% =
+% \epsilon+
+% \log\left(
+% \frac{1}{N}\sum_i e^{Q_i/\eta}
+% \right)
+% -
+% \frac{1}{\eta}\sum_iw_iQ_i
+%  = \epsilon - D_{KL}(w \Vert u)$, where $w$ are the new weights for the sampled actions, and $u = \frac{1}{N}$, part of the uniform distribution composed of the N actions sampled from the policy. 
+
+% The weight $w$ is computed for each of the $N$ actions using the critic evaluation
+% \[w_i = \frac{e^{Q_i / \eta}}{\sum_j e^{Q_j / \eta}}\]
+% The weights between any two actions compares by $\frac{w_i}{w_j} = e^{(Q_i - Q_j)/\eta}$. Thus, if the Q-value's standard deviation across $N$ actions increase, with a fixed $\eta$, the weights between actions become more different, which increases $\mathcal{D}_{KL}(w \Vert u)$ and lead to gradient updates that increase $\eta$ in order to lower $\mathcal{D}_{KL}(w \Vert u)$ to be below the constraint $\epsilon$.
+
+% \begin{figure}
+%     \centering
+%     \includegraphics[width=\columnwidth]{rss2026/figures/qvalue-eta-zoomedinout.png}
+%     \vspace{-13pt}
+%     \caption{Figure description.}
+%     \label{fig:qvalue-eta-zoom}
+% \end{figure}
+
+% Empirically, along with the inflation of Q-values seen at position 2 in~\Cref{fig:sim2-mpo}, the critic's standard deviation $\sigma_Q$ across sampled actions also increases, which, as explained above, drives an increase in $\eta$. This growth is visible at position A in~\Cref{fig:qvalue-eta-zoom}.  Shortly after $\mathcal{E}_1$ transitions have left the replay buffer, at position B of~\Cref{fig:qvalue-eta-zoom}, $\sigma_Q$ begins to fall. However, since $\eta$ is updated with a learning rate $\alpha_\eta = 0.001$, it lags behind the decline in $\sigma_Q$. To illustrate this lag, we computed $\eta*$, which is the optimal temperature if, rather than limiting $\eta$'s updates with a learning rate, $g(\eta)$ minimization is performed to convergence  at each step. $\eta*$ show a much faster decline that closely match $\sigma_Q$. During this lag phase, $\eta >> \sigma_Q$, which makes $\frac{w_i}{w_j} = e^{(Q_i - Q_j)/\eta} \approx1$. This leads to the nonparametric $q(a \mid s)$ constructed in the E-step being close to the uniform distribution of actions sampled from $\pi_{\theta'}$, giving all actions equal weights. \textcolor{red}{This causes no policy updates in the lag phase, which explain the flat reward line at position B.}
+
+% \begin{wrapfigure}[15]{r}{0.48\columnwidth}
+%     \centering
+%     \includegraphics[width=\linewidth]{rss2026/figures/higher-eta-lr.png}
+%     \vspace{-13pt}
+%     \caption{Figure description.}
+%     \label{fig:eta-lr}
+% \end{wrapfigure}
+% We prove this by increasing the learning rate $\alpha_\eta$ in $\mathcal{E}_2$ in~\Cref{fig:eta-lr}, which shows $\eta$'s value drops off sooner, and the reward recovery happens sooner. 
+
+
+% Furthermore, it appears that the restoration of $\eta$ to a smaller value is core to restoring policy exploration and learning. \Cref{fig:qvalue-eta-zoom} on the right shows that at the first checkpoint when $\eta = \eta*$, the policy standard deviations immediately change, and the reward soon increases.
+
+
+% % $g(\eta) = \eta,\varepsilon + \eta,\frac{1}{B}\sum_k \log\!\Big(\frac{1}{N}\sum_i e^{Q(s_k,a_i)/\eta}\Big), \qquad \varepsilon = 0.1$
+
+% \paragraph{\textbf{Critic recovery: }}
+% \textcolor{blue}{WHAT IS CAUSING CRITIC RECOVERY, identify } When all $\mathcal{E}_1$ transitions leave the replay buffer, \textcolor{red}{It is not clearhow this happens, but how the n-step reward from the replay buffer of $\mathcal{E}_1$ is 10x greater than that of $\mathcal{E}_2$ could be relevant:} the critic becomes accurate on $\mathcal{E}_2$ data: it stops overestimating the $s,a$ pairs, giving accurate estimations at the same level as the true return.
+
+
+% \textbf{Position 4: } The low critic-rated actions is a decrease int he critic's scale, which allow for the temperature $\eta$ to also drop lower. . . policy movement in alternative regions, which is what helps for it to quickly discover higher reward actions. 
+
+
+% \textbf{Position 5: } The policy's improvement leads to higher valued actions sampled from the policy in $\tilde{a}_{t+m} \sim \pi_{\theta'}$. This increases the second term of the target equation, $y = R_{t:t+m}+\gamma Q'(s_{t+m},\tilde{a}_{t+m})$. However, since there are too few actual transitions collected in this improved rewards region, they have not yet been sampled as part of the batch, which is why the true return G, and the n-step reward in the transition sampled from the buffer stays low. Online Q updates toward the target, so $Q(s_t, a_t)$ increases as well, even though the actions it takes in are still the poor, older transition actions. The target Q Q is currently incorrect,
+
+
+
+
+% \subsection{Influence of credit assignment on performance}
+
+
+% \subsection{Influence of policy regularization techniques on performance}
+
+% - KL divergence + Fisher (PPO and MPO)
+
+% \textit{Hypothesis 1: Different regularization}
+
+
+
+% {\color{red} Note that we don't need that each algorithm does each subsection, some things don't apply}
+
+% \begin{figure}[H]
+%     \centering
+%     \includegraphics[width=\columnwidth]{rss2026/figures/sim2-mpo.png}
+%     \caption{MPO Continual Learning in $\mathcal{E}_2$, with discount factor = 0.99 and 0.87. 1st  \sorina{let's focus on the first part only, when there's a mix between the replay buffer from 1 and 2, so up to 1M. Also, I wouldn't keep the same axis for plot row number 3 and 4, as the TD error is super tiny on the left. Do you mind making those changes and I can take a look again pls? Do you mind doing the exact same plots for SAC as well, for the same $\gamma$s?}Each stored transition has a label of whether it is from sim1 or $\mathcal{E}_2$. \textbf{Row 1:} Reward is the moving average over the last 120s of sim time. \textbf{Rows 2-3}: For every 4000 environment steps, take the last learner step, and record, for each of the 256 transitions sampled in a batch in that learner step, the following: reward, the bootstrap $Q_{\phi’}(s_{t+m}, \tilde{a}_{t+m})$, the online critic evaluated at each of the 256 transitions $Q_\phi(s_t, a_t)$, and the TD error = target $ - Q_\phi(s_t, a_t)$. Lastly, the online critic's estimate $Q_\phi(s_t, a_t)$, where $s_t, a_t \sim \mathcal{D_{\text{sim1}}}$, is compared against the true discounted return $G_t$ obtained by the behavior policy after the same $(s_t, a_t)$, which is computed using the replay buffer's transitions following $s_t,a_t$. $G_t = \sum_{k=0}^{999} \gamma^k r_{t+k}$. } 
+%     \label{fig:sim2-mpo}
+% \end{figure}
+
+
+
+
+
+% We assume the ant at maximum moves at $v_t =0.2 $m/s in $\mathcal{E}_1$, with reward scale of 100 and $\Delta t = 0.12s$. The maximum reward obtained per step is $r_t = 100 * v_t * \Delta t = 2.4$. For a constant reward in a non-episodic task, the true critic's value is $Q^\pi = \sum_{k=0}^\infty \gamma^k r = \frac{r}{1-\gamma}$. In $\mathcal{E}_1$, for $\gamma = 0.99$, $Q^\pi = 240$. For $\gamma = 0.87$, $Q^\pi = 18.46$. In $\mathcal{E}_2$, assuming the ant moves at most $0.1$m/s,  $Q^\pi_{\gamma=0.99} = 120$, and $Q^\pi_{\gamma=0.87} = 9.2$. There is thus a much greater degree in which a $\gamma=0.99$-trained critic must learn to lower its Q value. \textcolor{red}{It is possible this greater deviation in correct Q-value is also a source of instability. However a robust algorithm should allow critic recovery even with large initial deviations in true return} 
+
+% Lastly, for the case of deterministic actors in gradient ascent, for a sufficiently small learning rate, $\mathbb{E} \left[Q_\phi(s, \pi_{\text{approx}}(s))\right] \geq \mathbb{E} \left[Q^\pi(s, \pi_{\text{approx}}(s))\right]$, due to $\pi_\theta$ being trained to maximize the critic's output $Q_\phi$, and that gradient ascent moves $\theta$ in the direction that $Q_\phi$ increases the steepest, including along positive approximation errors. \serena{Even though MPO uses a stochastic actor and an EM approach rather than direct gradient ascent, ... ?? } \cite{fujimoto2018addressingfunctionapproximationerror}.
+
+% Each critic update leaves some TD-error $\delta(s,a)$. Thus, the critic approximates the expected return minus the expected discounted sum of future TD-errors \cite{fujimoto2018addressingfunctionapproximationerror}: $Q_\phi(s_t,a_t) = \mathbb{E} \left[ \sum_{i=t}^T \gamma^{i-t}(r_i - \delta_i) \right]$, and $\gamma$ thus directly controls the amount in which the error is multipled 
+% \[
+% Q_\phi(s_t,a_t) -Q^\pi(s_t,a_t) = - \mathbb{E} \left[\sum_{k=0}^\infty \gamma^k \delta_{t+k}\right]
+% \]
+% A larger gamma up-scales the TD-error, and considering $\pi$ is updated to allow critic positive approximation errors, the critic can learn to overestimate more. This is evident even in 
+
+
+
+% What we are looking for.
+
+% step size -> increase or decrease it based on how useful a transition is.
+
+% Assume we have a sample from sim 1, how to know how much to change the step size for that particular transition.
+
+% $\eta = \eta + \sum $
+
+
+
+% \textcolor{red}{The learned critic overestimation in $\mathcal{E}_1$, and the large drop in true Q-value going from $\mathcal{E}_1$ to $\mathcal{E}_2$ in $\gamma=0.99$ creates a poor starting condition in $\mathcal{E}_2$.} \serena{DOES PREV PARAGRAPH make sense}
+
+
+
+
+% We first develop an approach to predict when such regularization should be applied, which is when transitions whose dynamics are likely out-of-distribution with respect to recently experiences. This is done by computing the state difference $\Delta s_d=s_{t+1}-s_t$ over a window of recent replay buffer transitions, and estimating their distribution using $\mu_d, \sigma_d$. For each transition sampled from the replay buffer, a z-score is computed, with $z > 4$ indicating a potentially out-of-distribution transition. 
+
+% \paragraph{Meta-learned Critic Update}
+% % \subsection{Are the implementation details contributing to the performance drop?}
+
+% % [PLACEHOLDER]
+
+% % \subsection{Dormant/not dormant neurons}
+
+% % Investigate the dormant/not dormant neurons for the settings when things don't work.
+
+% % [PLACEHOLDER]
+
+% % \subsection{KL Divergence in PPO}
+
+% % \subsection{KL Divergences in MPO}
+
+
+% % \subsection{Advantage Estimation in PPO}
+
+
+
+
+
+
+% \section{Conclusion} 
+% \label{sec:conclusion}
+
+
+% \section{Appendix}
+
+
+% SAC is an off-policy algorithm, where it stores a collection of $\left\{\left(\mathbf{s}_t, \mathbf{a}_t, \mathbf{r}_t, \mathbf{s}_{t+1}\right\}_{i=1}^N\right.$ transition tuples in a replay buffer $\mathcal{D}$. It uses a neural network with parameter $\phi$ for the policy as $\pi_\phi$, and uses another neural network with paramter $\omega$ for the Q-value as $Q_\omega$. For training $\phi$ and $\omega$, it randomly samples a batch of transition tuples from the replay buffer, and performs stochastic gradient descent on minimizing the following loss objectives for $\phi$ and $\omega$
+% $$
+% L_Q(\omega):=\mathbb{E}_{\mathbf{s}_t, \mathbf{a}_t \sim \mathcal{D}}\left[\frac{1}{2}\left(Q_\omega\left(\mathbf{s}_t, \mathbf{a}_t\right)-Q^{\operatorname{tar}}\left(\mathbf{s}_t, \mathbf{a}_t\right)\right)^2\right]
+% $$
+% where $$Q^{\operatorname{tar}}\left(\mathbf{s}_t, \mathbf{a}_t\right):=r\left(\mathbf{s}_t, \mathbf{a}_t\right)+\gamma \mathbb{E} \underset{\substack{\mathbf{s}_{t+1} \sim p_e \\ \mathbf{a}_{t+1} \sim \pi_\phi}}{ }\left[\hat{Q}\left(\mathbf{s}_{t+1}, \mathbf{a}_{t+1}\right)-\alpha \log \left(\pi_\phi\left(\mathbf{a}_{t+1} \mid \mathbf{s}_{t+1}\right)\right)\right]
+% $$
+% and the policy loss
+% $$
+% L_\pi(\phi):=\mathbb{E}_{\mathbf{s}_t \sim \mathcal{D}, \mathbf{a}_t \sim \pi_\phi}\left[\alpha \log \pi_\phi\left(\mathbf{a}_t \mid \mathbf{s}_t\right)-Q_\omega\left(\mathbf{s}_t, \mathbf{a}_t\right)\right]
+% $$
+% where $\hat{Q}$ is target Q function whose parameters are Polyak copied from the learned $Q_\omega$.
+
+% We notice $\gamma$ appearing in the target equation.
+
+% \textbf{Two important aspects need to be figured out: (1) what parameter to optimize, (2) what meta-optimization loss}
+
+% First, optimizing for $\gamma$ directly might not be ideal.
+% I did not check how it is done in the Meta-gradient RL paper, but we might want to use a horizon, like I do in my website notes and some bounding, so you don't end up with the same issues like in the $w$ case.
+
+% For example:
+% $$
+% \gamma(\psi)=\gamma_{\min }+\left(\gamma_{\max }-\gamma_{\min }\right) \sigma(\psi)
+% $$
+% A version in horizon space
+% $$
+% \log H(\psi)=\log H_{\min }+\left(\log H_{\max }-\log H_{\min }\right) \sigma(\psi), \quad \gamma=1-1 / H
+% $$
+
+% Second, the meta-objective. For simplicity, we can use a critic-only objective and I would use n-step trajectories, so it's more robust. But first, I would try the 1-step.
+
+
+% \section*{Acknowledgments}
+
+\end{document}

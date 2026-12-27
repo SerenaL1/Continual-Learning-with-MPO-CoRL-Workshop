@@ -1,0 +1,286 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{times}
+
+% numbers option provides compact numerical references in the text. 
+\usepackage[numbers]{natbib}
+\usepackage{multicol}
+\usepackage[draft]{hyperref}
+\usepackage{amsmath, amsthm}
+\usepackage{amssymb}
+\usepackage{lipsum}
+\usepackage{algorithm}
+\usepackage{stfloats}
+\usepackage{algpseudocode}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{bm}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{enumitem}
+% \usepackage{hyperref}
+\usepackage{cleveref}
+\usepackage{wrapfig}
+\usepackage{booktabs}
+% \usepackage[font=small,skip=4pt]{caption} % Remove giant spaces between figures and captions
+% \setlength{\parindent}{0pt}
+% \setlength{\parskip}{3pt}
+% \setlist[itemize]{noitemsep,topsep=2pt}
+
+\newcommand{\vect}[1]{\bm{#1}}
+\newcommand{\vtheta}{\vect{\theta}}
+\newcommand{\vphi}{\vect{\phi}}
+
+% \pdfinfo{
+%    /Author (Homer Simpson)
+%    /Title  (Robots: Our new overlords)
+%    /CreationDate (D:20101201120000)
+%    /Subject (Robots)
+%    /Keywords (Robots;Overlords)
+% }
+
+\usepackage{xcolor}
+\newcommand{\sorina}[1]{\textcolor{magenta}{[Sorina: #1]}}
+
+
+
+\newcommand{\serena}[1]{\textcolor{blue}{Serena: #1}}
+\usepackage{bm}
+
+% \raggedbottom
+% \setlength{\intextsep}{5pt}
+% \setlength{\textfloatsep}{5pt}
+% \setlength{\floatsep}{5pt}
+% \setlength{\abovecaptionskip}{4pt}
+% \setlength{\belowcaptionskip}{0pt}
+
+\begin{document}
+
+\title{A Component-Level Study of Off-policy Algorithms
+in Continual Reinforcement Learning}
+
+\author{\IEEEauthorblockN{Author Name}}
+
+\maketitle
+
+\begin{abstract}
+\lipsum[1][1-5]
+\end{abstract}
+
+\subsection{Multi-Horizon Critic Architecture}
+Critics learning with higher $\gamma$ discount factors tend to suffer more from overestimation error due to its longer effective planning horizon $\frac{1}{1-\gamma}$, and the TD updates that increases the bootstrapping error in $y = r + \gamma * \mathbb{E}[Q(s', a^\pi)]$
+
+I want to learn a critic network with multiple Q-value heads, each under a different discount factor, and dynamically adjust the weight of each Q-value in the policy improvement step of off-policy actor-critic learning. This is based on the hypothesis that, when there is critic overestimation errors, it is better to temporarily rely more on a myopic critic that recovers faster from overestimation to prevent performance collapse, but in the long horizon still explore longer horizon discount factors.
+
+\subsection{Multi-Horizon Critic Architecture}
+
+Extend SAC to maintain two multi-headed critics, each
+with $K$ output heads, such that each head corresponds to a distinct
+discount factor $\gamma_k$. All heads are trained
+simultaneously using their corresponding one-step TD targets:
+\[
+y_k = r + \gamma_k
+\left[
+\min_{j\in\{1,2\}} Q'_{j,k}(s',a')
+-\alpha\log\pi(a^\pi|s')
+\right],
+\]
+To account for differences in value scales across horizons,
+normalized critic loss:
+\[
+\mathcal{L}_Q =
+\sum_{k=1}^{K}
+(1-\gamma_k)^2
+\mathbb{E}_{\mathcal{D}}
+\left[(Q_{j,k}(s,a)-y_k)^2\right].
+\]
+
+During policy improvement, the Q-heads are combined using
+adaptive weights $w_k$, such that $\sum_k w_k=1$:
+\[
+Q_{\mathrm{mix}}(s,a)=
+\min_{j\in\{1,2\}}
+\sum_{k=1}^{K}w_kQ_{j,k}(s,a).
+\]
+The actor is then optimized using the SAC objective:
+\[
+\mathcal{L}_{\pi}=
+\mathbb{E}_{s\sim\mathcal{D},\,a\sim\pi}
+\left[\alpha\log\pi(a|s)-Q_{\mathrm{mix}}(s,a)\right].
+\]
+Importantly, the mixture weights influence policy improvement
+but do not directly modify the individual critic updates.
+
+\begin{algorithm}[t]
+\caption{Adaptive Exponential Critic Weighting}
+\label{alg:adaptive_weighting}
+\begin{algorithmic}[1]
+\State Initialize $K$ critic heads $\{Q_k\}_{k=1}^{K}$
+\State Initialize prior uniform weights: $w^{(0)}_k=1/K$
+\State Initialize $s_k \gets 0$, $\delta_{\downarrow}=0.2$, $\delta_{\uparrow}=0.02$, floor $s_{\min}=-5$. 
+    \If{$\text{every } 500 \text{ env steps}$}
+        \State Select latest $1500$ replay buffer entries
+        \For{ each critic head $k$,}
+            \State Compute empirical returns $G_{i,k}$
+            \State Compute normalized overestimation error:
+            \[
+                e_k \gets \frac{1}
+                {1000}
+                \sum^{1000}
+                \left(Q_k(s_i,a_i)-G_{i,k}\right)
+            \]
+            \If{$e_k > \tau$}
+        \State $s_k \gets \max(s_k-\delta_{\downarrow},\ s_{\min})$ \Comment{cut the head}
+      \Else
+        \State $s_k \gets \min(s_k+\delta_{\uparrow},\ 0)$ \Comment{drift back to prior}
+      \EndIf
+        \EndFor
+
+        \State
+        \(
+            w_k \gets
+            \operatorname{softmax}\log w^{(0)}+s\quad \left[ \frac{w_k^{(0)}e^{s_k}}{\sum_{j=1}^{K}w_j^{(0)}e^{s_j}} \right]
+        \)
+    \EndIf
+
+    \State Update all critic heads using respective $\gamma_k$
+    \State Compute mixed Q:
+    \[
+        Q_{\mathrm{mix}}(x,a)
+        \gets \sum_{k=1}^{K}w_k\bar{Q}_k(x,a)
+    \]
+    
+    \State Update actor using $Q_{\mathrm{mix}}$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[t]
+\caption{Multi-head SAC with guardrail head weighting}
+\label{alg:guardrail}
+\begin{algorithmic}[1]
+\Require discounts $\gamma_1<\dots<\gamma_K$; prior weights $w^{(0)}$ (uniform: $w^{(0)}_k=1/K$);
+  check period $P=500$, window $L=1500$, horizon $H=500$, threshold $\tau=0.05$,
+  cut $\delta_{\downarrow}=0.2$, recovery $\delta_{\uparrow}=0.02$, floor $s_{\min}=-5$
+\State Initialise actor $\pi$, twin critics $Q^1,Q^2$ with $K$ heads each (shared body), targets $\bar Q^1,\bar Q^2$
+\State $s_k \gets 0$ for all $k$; \quad $w \gets \operatorname{softmax}(\log w^{(0)} + s)$
+\For{each environment step $T=1,2,\dots$}
+  \State Act $a_T\sim\pi(\cdot\mid x_T)$, store $(x_T,a_T,r_T,x_{T+1})$ in the replay buffer
+  \State \textbf{Critic update} (minibatch; every head $k$ has its own target):
+  \Statex \hspace{\algorithmicindent}
+    $y_k = r\,\Delta t + \gamma_k\, c\,\big(\min_i \bar Q^i_k(x',a') - \alpha\log\pi(a'\mid x')\big),\ a'\sim\pi(\cdot\mid x')$
+  \Statex \hspace{\algorithmicindent}
+    minimise $\sum_{k=1}^{K}(1-\gamma_k)^2\,\mathbb E\big[(Q^i_k(x,a)-y_k)^2\big]$ for each twin $i$
+  \State \textbf{Actor update:} minimise $\ \mathbb E_{a\sim\pi}\big[\alpha\log\pi(a\mid x)-\min_{i}\textstyle\sum_{k} w_k\,Q^i_k(x,a)\big]$
+  \If{$T \bmod P = 0$} \Comment{guardrail check}
+    \State Take the last $L$ logged steps; for each $t$ compute, backwards,
+    \Statex \hspace{\algorithmicindent}\hspace{\algorithmicindent}
+      $G_k(t) = r_t\Delta t + \gamma_k\, c_t\big(-\alpha\log\pi(a'\mid x_{t+1}) + G_k(t+1)\big)$ \quad (stops at $T$)
+    \State Score only steps $\mathcal T=\{t\in[T-L,\,T-H]$ with $H$ steps observed$\}$
+    \For{each head $k$}
+      \State $e_k \gets (1-\gamma_k)\,\dfrac{1}{|\mathcal T|}\displaystyle\sum_{t\in\mathcal T}
+              \big(\min_i Q^i_k(x_t,a_t) - G_k(t)\big)$ \Comment{$>0$: over-estimation}
+      \If{$e_k > \tau$}
+        \State $s_k \gets \max(s_k-\delta_{\downarrow},\ s_{\min})$ \Comment{cut the head}
+      \Else
+        \State $s_k \gets \min(s_k+\delta_{\uparrow},\ 0)$ \Comment{drift back towards the prior}
+      \EndIf
+    \EndFor
+    \State $w \gets \operatorname{softmax}\big(\log w^{(0)} + s\big)$,
+      \ i.e.\ $w_k=\dfrac{w^{(0)}_k e^{s_k}}{\sum_j w^{(0)}_j e^{s_j}}$
+      \Comment{uniform prior: $w=\operatorname{softmax}(s)$}
+      
+  \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{rss2026/129b_sac_static_vs_guardrail_q_vs_return_big.png}
+    \caption{-}
+    \label{fig:main_figure}
+\end{figure}
+
+\clearpage
+
+
+\subsection{Adaptive Exponential Critic Weighting}
+
+We adapt the contribution of each horizon according to its
+estimated overestimation bias. Periodically, we compute the
+normalized signed prediction error over recent replay data:
+\[
+e_k=\frac{1-g_k}{|\mathcal{I}|}
+\sum_{i\in\mathcal{I}}
+\left[\min_j Q_{j,k}(s_i,a_i)-G_{i,k}\right],
+\]
+where $G_{i,k}$ is the empirical soft return under discount
+$g_k$. Each head maintains a log-score $s_k$, which is
+decreased when $e_k>\tau$ and gradually restored otherwise.
+The resulting mixture weights are
+\[
+w_k=\frac{w_k^{(0)}\exp(s_k)}
+{\sum_{\ell=1}^{K}w_\ell^{(0)}\exp(s_\ell)}.
+\]
+This temporarily suppresses overestimating heads while
+allowing their contributions to recover toward the prior
+weighting as their predictions improve.
+
+\subsection{Evaluation Metrics}
+
+\section{Results}
+
+\section{Discussion}
+
+\section{Conclusion}
+\begin{algorithm}[t]
+\caption{Adaptive Exponential Critic Weighting}
+\label{alg:adaptive_weighting}
+\begin{algorithmic}[1]
+\Require Discounts $\{\gamma_k\}_{k=1}^{K}$, 
+         parameter $\kappa$, replay buffer $\mathcal{D}$
+\State Initialize $K$ critic heads $\{Q_k\}_{k=1}^{K}$
+\State Initialize prior weights 
+    $w_k^{(0)} \gets 
+    \frac{\gamma_k^{1/\kappa}}
+    {\sum_{j=1}^{K}\gamma_j^{1/\kappa}}$
+\State Initialize $s_k \gets 0$ and $w_k \gets w_k^{(0)}$
+
+\For{each environment step $t$}
+    \State Collect transition and store in $\mathcal{D}$
+
+    \If{$\text{every } 500 \text{ env steps}$}
+        \State Select latest $1500$ replay buffer entries
+        \For{ each critic head $k$,}
+            \State Compute empirical returns $G_{i,k}$
+            \State Compute normalized overestimation error:
+            \[
+                e_k \gets \frac{\Delta t(1-\gamma_k)}
+                {|\mathcal{V}|}
+                \sum_{i\in\mathcal{V}}
+                \left(Q_k(x_i,a_i)-G_{i,k}\right)
+            \]
+            \State $\ell_k \gets \mathbb{1}[e_k > 0.05]$
+            \State $s_k \gets 
+                \operatorname{clip}(s_k+0.02-0.22\ell_k,-5,0)$
+        \EndFor
+
+        \State Update mixture weights:
+        \[
+            w_k \gets
+            \frac{w_k^{(0)}\exp(s_k)}
+            {\sum_{j=1}^{K}w_j^{(0)}\exp(s_j)}
+        \]
+    \EndIf
+
+    \State Update all critic heads using respective $\gamma_k$
+    \State Compute aggregated action-value function:
+    \[
+        Q_{\mathrm{mix}}(x,a)
+        \gets \sum_{k=1}^{K}w_k\bar{Q}_k(x,a)
+    \]
+    \State Update actor using $Q_{\mathrm{mix}}$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+\end{document}

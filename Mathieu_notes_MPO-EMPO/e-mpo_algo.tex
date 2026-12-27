@@ -1,0 +1,70 @@
+\begin{algorithm}[H]
+\caption{Ensemble MPO (E-MPO)}
+\begin{algorithmic}[1]
+\Input
+    \State Initialize replay memory $\mathcal{D}$ to capacity $N$
+    \State \textcolor{blue}{Initialize ensemble of $E$ critics $\{Q_{\phi_\ell}\}_{\ell=1}^E$ with random weights $\{\phi_\ell\}$
+           and target ensemble $\{Q_{\phi'_\ell}\}_{\ell=1}^E$ with $\phi'_\ell = \phi_\ell$}
+    \State Initialize policy $\pi_\theta$ with random weights $\theta$ and target policy $\pi_{\theta'}$ with $\theta' = \theta$
+    \State Initialize dual temperature $\eta > 0$
+    \State Set hyperparameters $\epsilon_E$, $\epsilon_\mu$, $\epsilon_\Sigma$, batch size $B$, action samples $K$,
+           Polyak rate $\tau$, UTD ratio, $k_{\text{learn}}$, $k_{\pi}$,
+           \textcolor{blue}{ensemble size $E$, subset size $M$, bootstrap probability $p$}
+    \State Initialize environment and obtain initial state $s_0$
+\EndInput
+\For{$k = 0,\ \text{max\_interactions}$}
+    \State Sample action $a_k \sim \pi_\theta(\cdot \mid s_k)$
+    \State Execute $a_k$, observe reward $r_{k+1}$ and next state $s_{k+1}$
+    \State Store transition $(s_k, a_k, r_{k+1}, s_{k+1})$ in $\mathcal{D}$
+    \If{$k \geq k_{\text{learn}}$}
+        \State Sample minibatch $\{(s_i, a_i, r_i, s'_i)\}_{i=1}^B$ from $\mathcal{D}$
+        \Statex \hspace{3.0em}\textbf{Critic update}
+        \State Sample bootstrap action $a'_i \sim \pi_{\theta'}(\cdot \mid s'_i)$
+        \State \textcolor{blue}{Sample random subset $\mathcal{S} \subset \{1,\dots,E\}$ of size $M$}
+        \State \textcolor{blue}{Aggregate target across subset:
+               $\bar{Q}(s'_i, a'_i) = \min_{\ell \in \mathcal{S}} Q_{\phi'_\ell}(s'_i, a'_i)$}
+        \State Set
+        \[
+            y_i = \begin{cases}
+                r_i & \text{if } s'_i \text{ is terminal} \\
+                r_i + \gamma\, \bar{Q}(s'_i, a'_i) & \text{otherwise}
+            \end{cases}
+        \]
+        \State \textcolor{blue}{Sample bootstrap masks $m_{i\ell} \sim \mathrm{Bernoulli}(p)$
+               for $i = 1,\dots,B$, $\ell = 1,\dots,E$}
+        \State \textcolor{blue}{For each $\ell = 1,\dots,E$, perform a gradient descent step on}
+        \textcolor{blue}{\[
+            \mathcal{L}_Q(\phi_\ell) = \dfrac{1}{\sum_i m_{i\ell}}
+            \sum_i m_{i\ell} \bigl(Q_{\phi_\ell}(s_i, a_i) - y_i\bigr)^2
+        \]}
+            \Statex \hspace{3.0em}\textbf{E-step}
+            \State Sample $K$ actions $a_{ij} \sim \pi_{\theta'}(\cdot \mid s_i)$ for $j = 1, \dots, K$
+            \State Evaluate $q_{ij} = \textcolor{blue}{\dfrac{1}{E} \sum_{\ell=1}^E} Q_{\phi'_\ell}(s_i, a_{ij})$
+                   \textcolor{blue}{\textit{(mean across ensemble)}}
+            \State Update $\eta$ by a few gradient steps on the convex dual
+            \[
+                \mathcal{L}_\eta = \eta\, \epsilon_E
+                + \eta\, \frac{1}{B} \sum_i \log \frac{1}{K} \sum_j \exp\!\left(\frac{q_{ij}}{\eta}\right)
+            \]
+            \State Compute per-sample weights
+                   $w_{ij} = \dfrac{\exp(q_{ij}/\eta)}{\sum_l \exp(q_{il}/\eta)}$
+            \Statex \hspace{3.0em}\textbf{M-step}
+            \State Compute decoupled KL terms $\mathrm{KL}_\mu$ and $\mathrm{KL}_\Sigma$
+                   between $\pi_{\theta'}$ and $\pi_\theta$
+            \State Set multipliers $\alpha_\mu = \max(0,\, \mathrm{KL}_\mu - \epsilon_\mu)$,
+                   $\alpha_\Sigma = \max(0,\, \mathrm{KL}_\Sigma - \epsilon_\Sigma)$
+            \State Perform a gradient descent step on the Lagrangian
+            \[
+                \mathcal{L}_\pi(\theta) = -\frac{1}{B} \sum_{i,j} w_{ij} \log \pi_\theta(a_{ij} \mid s_i)
+                    + \alpha_\mu \bigl(\mathrm{KL}_\mu - \epsilon_\mu\bigr)
+                    + \alpha_\Sigma \bigl(\mathrm{KL}_\Sigma - \epsilon_\Sigma\bigr)
+            \]
+        \Statex \hspace{3.0em}\textbf{Target update}
+        \State \textcolor{blue}{\textbf{for} $\ell = 1,\dots,E$:
+               $\phi'_\ell \leftarrow \tau\, \phi'_\ell + (1-\tau)\, \phi_\ell$}
+        
+        \State $\theta' \leftarrow \tau\, \theta' + (1-\tau)\, \theta$
+    \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}

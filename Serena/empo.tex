@@ -1,0 +1,69 @@
+
+\begin{algorithm}[H]
+\caption{Ensemble Maximum a Posteriori Policy Optimization (EMPO)}
+\begin{algorithmic}[1]
+\Input
+\State Initialize ensemble of E critics, each with its own network weights and its own optimizer
+\Statex \textbf{Forward Pass}
+\Statex \hspace{1em}\textbf{a. Critic estimation}
+    \If{$k \geq k_{\text{learn}}$}
+        \If{$\ell \bmod T_\pi = 0$}: Synchronize target policy parameters:
+            $
+            \theta' \gets \theta
+            $
+        \EndIf
+        \If{$\ell \bmod T_Z = 0$}: Synch target observation, target critic parameters:
+            $
+            \bar{\xi} \gets \xi,\qquad
+            \bar{w} \gets w
+            $
+        \EndIf
+        \State Sample a batch
+$\{(s_t,a_t,r_{t:t+n},d_{t:t+n},s_{t+n})\}_{b=1}^{B}$
+from $\mathcal{D}$
+        \State Sample $N$ next actions from the target policy and clip:
+        \Statex \[
+        a^{m}_{t+n} \sim \pi_{\theta'} (\cdot \mid s_{t+n}), \qquad m = 1, \dots, N \quad \rightarrow \quad a^{m}_{t+n} = \text{clip}(a_{\text{high}},a_{\text{high}})
+        \]
+        \State \textcolor{blue}{Sample random subset $\mathcal{S} \subset \{1,\dots,E\}$ of size $M$}
+        \State Evaluate each $(s_{t+n}, a_{t+n})$ with every target critic. Then take a subset of target critics, and take the minimum of the subset as the Q-value for every sampled action in state $S_{t+n}$:
+        \[Q_{w'}^{(m)}(s_{t+n}, a_{t+n}^{(m)}) =\min_{e \in E}
+        Q_{e,w'}^{(m)} (s_{t+n}, a_{t+n}^{(m)})
+        \]
+        \State Compute the average Q-value across $N$ sampled actions for the same state $b$:
+        \Statex \[ \bar Q_{w',b} (s_{t+n},a_{t+n}) =\frac{1}{N} \sum_{n=1}^N Q_{w',b}^{(n)} (s_{t+n}, a_{t+n}^{(n)})\]
+        \State Construct the n-step TD target: 
+        $ \text{target} =  y_b =R_{t:t+n,b} + \gamma D_{t:t+n,b} \bar{Q}_{b,w'}(s_{t:t+n}, a_{t:t+n}) $
+\State \textcolor{red}{this may not be useful unless retrace.. Evaluate the replay-buffer action $a_t$ at $s_t$ using the same subset, but the online critics, and take the minimum of the subset:
+        \[Q_{w}^{(m)}(s_{t}, a_{t}^{(m)}) =\min_{e \in E}
+        Q_{e,w}^{(m)} (s_{t}, a_{t}^{(m)})
+        \]}
+\State Evaluate every replay buffer action $a_t$ at $s_t$ for every online critic. Then compute a loss term for each critic averaged across batch. This allows each critic to update separately:
+        \[
+        \text{for e = 1, ... E,  }\delta_{b,e} = y_b - Q_{w,e}(s_{t,b}, a_{t,b})
+        \quad \Rightarrow \quad 
+        \mathcal{L}_{Q,e} = \frac{1}{B}\sum_{b=1}^B \frac{1}{2}(y_b - Q_{w,e}(s_t,a_t))^2
+        \]
+\State \textcolor{blue}{Sample bootstrap masks $m_{b,e} \sim \mathrm{Bernoulli}(p)$
+for $e = 1,\dots,B$, $e = 1,\dots,E$}
+\State \textcolor{blue}{Each critic $e = 1,\dots,E$ has a separate masked loss computed:}
+\textcolor{blue}{\[
+\mathcal{L}_Q(\phi_\ell) = \dfrac{1}{\sum_i m_{i\ell}}
+\sum_i m_{i\ell} \bigl(Q_{\phi_\ell}(s_i, a_i) - y_i\bigr)^2
+\]}
+    \EndIf
+    \EndFor 
+\Statex \hspace{1em}\textbf{b. E-Step and M-step}
+\State Using the Q-values outputted by each critic at $(s_{t+n}, a_{t+n})$, find the mean Q-value across the ensemble for each sampled action at the bootstrap state
+\[
+\bar Q_{w',b}^{(m)}(s_{t+n}, a_{t+n}^{(m)}) =\frac{1}{E}\sum_{e=1}^E
+        Q_{w',b,e}^{(m)} (s_{t+n}, a_{t+n}^{(m)})
+\]
+This is then used for weight calculation:
+$
+w_{n,b} = \operatorname{stop-grad} [\operatorname{softmax}(Q_{n,b}/\eta)]
+= \frac{\text{exp}(Q_{n,b}/\eta)}{\sum_{n=1}^N \text{exp}(Q_{n,b}/\eta)}
+$
+    \end{algorithmic}
+    \end{algorithm}
+

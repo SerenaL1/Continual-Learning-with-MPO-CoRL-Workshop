@@ -1,0 +1,22 @@
+\usepackage[normalem]{ulem}
+\usepackage[dvipsnames]{xcolor}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% COMMENTS AND EDITING STUFF
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\newif\ifenablecomments
+
+% Master comments switch.
+% Remove `\enablecommentsfalse` to show comments and edits.
+\enablecommentstrue
+% \enablecommentsfalse
+
+\newcommand{\personcomment}[3]{\ifenablecomments\textcolor{#2}{[#1: #3]}\else\fi}
+
+\newcommand{\harleycomment}[1]{\personcomment{Harley}{Apricot}{#1}}
+\newcommand{\mathieucomment}[1]{\personcomment{Mathieu}{teal}{#1}}
+\newcommand{\sorinacomment}[1]{\personcomment{Sorina}{red}{#1}}
+
+\newcommand{\editcolor}{RedOrange}
+\newcommand{\addstuff}[2][]{\ifenablecomments{\color{\editcolor}\textsuperscript{\texttt{#1}}#2}\else #2\fi}
+\newcommand{\proposestuff}[3][]{\ifenablecomments{\color{\editcolor}\textsuperscript{\texttt{#1}}\sout{#2} #3}\else #3\fi}
+\newcommand{\replacestuff}[3][]{\ifenablecomments{\color{\editcolor}\textsuperscript{\texttt{#1}}#3}\else #3\fi}

@@ -1,0 +1,112 @@
+
+The Big World Hypothesis states that the world is orders of magnitude more complex than the agent interacting with it, and the agent must learn continually, retaining what's currently important and discarding what's no longer useful \cite{javed2024bigworld}.
+
+The need for continual learning (CL) is especially evident in robotics, where hardware wear and changing system dynamics create non-stationarity. Simulators are primary tools for learning control policies before hardware deployment~\cite{Hwangbo_2019, Miki_2022, Kaufmann_2023, Egli_2022}, yet they are nonetheless approximations of physical systems and may not fully capture the real world dynamics~\cite{10.3389/frobt.2022.799893}. Furthermore, trained policies are often frozen upon deployment, preventing adaptation to both the simulation-to-reality gap and subsequent changes in dynamics overtime.
+% \sorina{mention that typically simulators are idealized versions of the hardware. }
+
+Recent work investigating to adapt simulation-learned policies in changed environment dynamics or on hardware found agents to exhibit performance degradation, unlearning a good policy~\cite{as2026whatmatters}. Existing approaches apply procedural fixes by tuning the composition of an experience replay at the start of continual learning under new dynamics, delaying actor updates, or lowering the learning rate at deployment ~\cite{wu2025simlauncher, as2026whatmatters}. However, such approaches require knowledge of when an explicit change in dynamics occur. Real world variations may occur gradually without well defined boundaries, which limits the applicability of approaches requiring boundaries between one dynamics and another.
+
+
+
+\paragraph{Meta-learning an Adaptive Discount Factor}
+
+
+\subsubsection{Inner-loop critic optimization}
+We parameterize the discount factor as $\gamma_t = \sigma(\varphi_t)$, and construct the critic target $y_t(\gamma_t) = \sum_{k=0}^{n-1} \gamma_t^k r_{t+k} + \gamma_t^n \mathbb{E} [Q_{\phi'}(s_{t:t+n},\tilde{a})]$. The critic's parameters are updated by minimizing the inner-loop objective
+\[
+ J(\phi,\gamma)=
+\frac{1}{2}\mathbb{E}_{\mathcal{D}}
+\left[(Q_\phi(s_t,a_t)-y_t(\gamma)^2\right]\]
+\[\phi_{t+1} \leftarrow \phi_t + f(\mathcal{D}, \phi_t, \gamma_t) 
+\]
+where $f$ denotes the critic update function. In MPO and SAC, we apply an Adam optimization step to update the critic parameters.
+
+\subsubsection{Outer-loop meta-optimization}
+To evaluate the performance of the updated critic parameters $\phi_{\text{new}}$, we construct a reference return from recent experiences by computing the discounted sum of rewards obtained during training, under a fixed $\gamma'$
+\[
+G_j^{\text{val}} = \sum_{k=0}^H(\gamma')^k r_{j+k}\
+\] \serena{IS THIS TARGET cnostructed correctly??? Paper did a 20-step horizon + bootstrap from critic's estimation after 20 steps. In mine, I chose to do like a 10k-step horizon without bootstrapping the critic's estimation, because I think the bootstrap from the inaccurate critic is whats causing pbs in sim2. But is this choice correct}
+Although these rewards are collected under changing behavior policies, on hardware, it is impractical to roll-out a previous policy in the environment to find accumulated rewards from any past singular policy. We thus use recent experience as a proxy for the reference return. 
+
+The outer-loop meta objective is based on the mean squared error of the updated critic with respect to the reference return, with fixed meta-parameter $\gamma'$  
+\[
+J'(\phi_{t+1},\gamma') =
+\frac{1}{2}\mathbb{E}_{\mathcal{D}_{\mathrm{val}}}
+\left[
+\left(
+Q_{\phi_{t+1}}(s_j,a_j)
+-G_j^{\mathrm{val}}
+\right)^2
+\right].
+\]
+The meta-gradient is obtained by differentiating the
+outer-loop objective through the critic update
+\[
+\frac{d J'}{d\varphi}
+=\frac{\partial J'}{\partial\phi_{\mathrm{new}}}
+\frac{\partial\phi_{\mathrm{new}}}{\partial\gamma}
+\frac{\partial\gamma}{\partial\varphi},
+\]
+where $\frac{\partial\gamma}{\partial\varphi}
+=\gamma(1-\gamma)$, and the meta-parameter $\varphi_t$ is updated using a separate Adam optimizer
+\[
+\varphi_{t+1} \leftarrow \varphi_t - \alpha_{\text{meta}} \frac{\hat{m}_{\text{meta}}}{\sqrt{\hat{v}_{\text{meta}}}+ \epsilon} 
+\]
+where $\hat{m}_{\mathrm{meta}}$ and
+$\hat{v}_{\mathrm{meta}}$ are the first
+and second moment estimates of the meta-gradient
+$dJ'/d\varphi$, respectively.
+
+The updated discount factor
+$\gamma_{t+1}=\sigma(\varphi_{t+1})$
+is used in the subsequent critic update.
+
+
+\subsection{N-step returns to guide Critic Learning}
+An n-step return is the sum of the first $n$ rewards plus the estimated value of the state reached in $n$ steps, with the general form 
+\[
+G_{t:t+n}=r_{t+1} +\gamma r_{t+2} +...+\gamma^{n-1}r_{t+n} + \gamma^n v_{\phi'}(s_{t+n})
+\]
+A higher $n$ means more real, but possibly random, rewards, and less reliance on a potentially wrong value estimate (more variance and less bias), while a lower $n$ means less variance at the cost of relying more on the bootstrapped estimate (more bias)~\cite{article}. Incorrectly selected values of $n$ can be detrimental to learning ~\cite{9413027, hessel2017rainbowcombiningimprovementsdeep, LY2024127170}. The forward view of the TD($\lambda$) algorithm, or the $\lambda$-return, addresses this bias-variance trade-off by constructing a weighted average of all $n$-step returns using the parameter $\lambda \in [0,1]$, weighting each n-step update by $\lambda^{n-1}$
+\[G_t^\lambda = (1-\lambda) \sum_{n=1}^\infty \lambda^{n-1} G_{t:t+n}\]~\cite{Intro2RL}. A few interpretations exist around choosing the $\lambda$ parameter: One, it should reflect confidence in value function estimates~\cite{10.1007/BF00992697}. Second, it simulates a form of experience replay, and could be set to the state transition probabilities to reduce the usage of unlikely trajectories~\cite{article, white2016greedyapproachadaptingtrace}.
+
+
+\paragraph{Meta-learning an Adaptive $\lambda$}:
+We parameterize the bootstrapping parameter as $\lambda_t = \sigma(\zeta_t)$, and construct a truncated $\lambda$-return for a horizon of length $h_i$. The critic target is thus constructed as 
+\[
+y_t(\lambda_t) = \sum_{k=0}^{h_i-1}(\gamma \lambda_t)^k r_{t+k+1} + (1-\lambda_t)\sum_{k=0}^{h_i - 2}\gamma^{k+1}\lambda^kQ_{t+k+1} + y^{h_i}\lambda_t^{h_i-1}Q_{t+h_i}
+ \]
+The inner loop is similar to that of $\gamma$: 
+\[
+J(\phi,\lambda) =
+\frac{1}{2}\mathbb{E}_{\mathcal{D}}
+\left[
+\left(Q_\phi(s_i,a_i)-y_i(\lambda)\right)^2
+\right],
+\]
+\[
+\phi_{t+1} \leftarrow
+\phi_t + f(\mathcal{D},\phi_t,\lambda_t).
+\]
+And the meta gradient is computed by 
+\[
+\frac{d J'}{d \zeta}=\frac{\partial J'}{\partial\phi_{t+1}}
+\frac{\partial\phi_{t+1}}{\partial\lambda}
+\frac{\partial\lambda}{\partial\zeta},
+\]
+where $
+\frac{\partial\lambda}{\partial\zeta}
+=
+\lambda(1-\lambda) $. 
+\\
+\\
+Two complications exist in TD($\lambda)$:
+
+1. If adopt the forward view, We'd need to specify a maximum N horizon
+
+2. If adopt the backward view, We'd need to sample from the buffer sequentially, rather than uniform sampling. 
+\textcolor{red}{kris: In both cases you need to sample from it sequentially, and the backward view implicitly has that maximum horizon of up to the current time step}
+
+
+
+

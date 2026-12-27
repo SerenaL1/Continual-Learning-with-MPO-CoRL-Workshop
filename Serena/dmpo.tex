@@ -1,0 +1,229 @@
+\begin{algorithm}[H]
+\caption{Distributional Maximum a Posteriori Policy Optimization (DMPO)}
+\begin{algorithmic}[1]
+\Input
+    \State Initialize replay memory $\mathcal{D}$ to capacity $C$
+    \State Initialize critic $Z_w$ with weights $w$ and target critic $Z_{w'}$ with $w' = w$
+    \State Initialize policy $\pi_\theta$ with weights $\theta$ and target policy $\pi_{\theta'}$ with $\theta' = \theta$
+    \State Initialize hyperparameters $\epsilon_E$, $\epsilon_\mu$, $\epsilon_\sigma$, $\operatorname{log}\eta_Q$, $\operatorname{log}\eta_P$,
+    $\operatorname{log}\alpha_\mu$, $\operatorname{log}\alpha_\sigma$, batch size $B$, horizon $n$, action samples $N$. 
+    \State Initialize critic optimizer $\operatorname{Adam}_Q$, policy optimizer $\operatorname{Adam}_\pi$, dual optimizer $\operatorname{Adam}_{\mathrm{dual}}$.
+    \State Initialize environment and obtain initial state $s_0$. \State Begin tracking environment interaction step $k$, learner/gradient-update step $l$.
+\EndInput
+\For{$k = 0,\ \text{max\_interactions}$}
+    \State Stochastically sample action $a_k \sim \pi_\theta(\cdot \mid s_k)$
+    \State Execute $a_k$, observe reward $r_{k+1}$ and next state $s_{k+1}$
+    \State Store transition $(s_k, a_k, r_{k+1}, s_{k+1}, d_{k+1})$ in $\mathcal{D}$. 
+\Statex \textbf{Forward Pass}
+\Statex \hspace{1em}\textbf{a. Critic estimation}
+    \If{$k \geq k_{\text{learn}}$}
+        \If{$\ell \bmod T_\pi = 0$}: Synchronize target policy parameters:
+        $\theta' \gets \theta$  
+        \EndIf
+        \If{$\ell \bmod T_Z = 0$}: Synchronize target critic parameters:
+       $\bar{w} \gets w $   
+        \EndIf
+        \State Sample a batch
+$\{(s_t,a_t,r_{t:t+n},d_{t:t+n},s_{t+n})\}_{b=1}^{B}$
+from $\mathcal{D}$
+        \textcolor{gray}{\State Compute $o_{t} = f_\phi (s_t)$ and $o_{t+1} = f_{\phi'}(s_{t+1})$.
+        \State Pass $o_{t+1}$ to get online and target policy distributions $\pi_\theta (\cdot \mid s_{t+1})$ and $\pi_{\theta'} (\cdot \mid s_{t+1})$}
+
+        \State Sample $N$ next actions from the target policy and clip:
+        \Statex \[
+        a^{m}_{t+n} \sim \pi_{\theta'} (\cdot \mid s_{t+n}), \qquad m = 1, \dots, N \quad \rightarrow \quad a^{m}_{t+n} = \text{clip}(a_{\text{high}},a_{\text{high}})
+        \]
+        \State Evaluate each $(s_{t+n}, a_{t+n})$ with the target critic to obtain a distribution for every sampled action:
+        \Statex \[
+        Z_{w'}^{(m)} (s_{t+n}, a_{t+n}^{(m)})
+        \]
+        \State where each atom $j$ in each distribution has a logit $ l_{b,j}^{(m)} = \operatorname{logit}_j(Z_{w'} (s_{t+n}, a_{t+n}^{(m)}))$
+        \State \textcolor{red}{Let each target critic $\in E$ predict a distribution for each action. Then find the expected value for each action distribution, and choose the whole categorical distribution from the target critic with the smallest expected value at each action}
+        \[
+        Q_e(s_{t+n},a_{t+n}) = \mathbb{E}[Z_{w',e}(s_{t+n},a_{t+n})] \quad e = \arg\min_{e \in E}Q_e(s_{t+n},a_{t+n})
+        \]
+        \State Normalize logits across all atoms of each distribution and convert into log probabilities, then compute the average logits across $N$ sampled actions for the same state $b$ and atom $j$:
+        \Statex \[ \operatorname{log}p_{b,j}^{(m)} = \operatorname{log-softmax}_j(l_{b,j}^{(m)})=\operatorname{log}(\frac{e^{l_{b,j}^{(m)}}}{\sum_i e^{l_{b,i}^{(m)}}})\]
+        \State \[
+         \bar l_{b,j} = \operatorname{log-sum-exp}(p_{b,j}^{(m)}) = \operatorname{log} ( \sum_{m=1}^N e^{p_{b,j}^{(m)}})
+        \]
+        \State Now, reconstruct an overall target critic distribution using the averaged logits $\bar l_{b,j}$ and the fixed atom values:
+        \[
+        Z_{w'}(s_{t+n}, a_{t+n})
+        \]
+        \State Obtain online critic distribution by passing $(s_t, a_t)$ through the online critic:
+        \[
+        Z_w(s_t,a_{t})
+        \]
+        \State First use the bellman to compute a bellman-shifted $\mathcal{T}Z_{w'}(s_t, a_t)$ using $Z_{w'}(s_{t+n}, a_{t+n})$, then project the shifted distribution back onto the fixed atoms $\mathcal{T}Z_{w'}(s_{t+n}, a_{t+n}) \rightarrow \prod_c \mathcal{T} Z_{w'}(s_{t+n}, a_{t+n}) = Z_{w'}(s_t, a_t)$
+        \State Compute critic loss and average across the batch
+        \[
+        L_Q = ...
+        \]
+        \[
+        \bar L_Q = \frac{1}{B}\sum_{b=1}^B L_{Q,b}
+        \]
+    \EndIf
+    \EndFor
+    \end{algorithmic}
+    \end{algorithm}
+    
+\begin{algorithm}[H]
+\ContinuedFloat
+\caption{Distributional MPO (continued)}
+\begin{algorithmic}[1]
+\setcounter{ALG@line}{29}
+\Input
+\Statex \hspace{1em}\textbf{b. E-Step and M-step}
+\State Evaluate $Q_{b,n} = \mathbb{E} \left[Z_{w'} (s_{t+n}, a_{t+n}^{(m)})\right]$
+\State Compute policy loss:
+Have $\pi_{\theta, i} (\cdot \mid s_{t+1})$ and $\pi_{\theta',i} (\cdot \mid s_{t+1})$ for $i \in I$ action dimensions.
+\State Create dual variables for each action dimension, clip them, and transform them:
+\Statex \[\eta = \operatorname{softplus}[\operatorname{max}(\operatorname{log}\eta, -18)] + 10^{-8} \qquad \alpha_\mu = \operatorname{softplus}[\operatorname{max}(\operatorname{log}\alpha_\mu, -18)] + 10^{-8} \]
+\[ \alpha_\sigma = \operatorname{softplus}[\operatorname{max}(\operatorname{log}\alpha_\sigma, -18)] + 10^{-8}\]
+\State Compute normalized importance weights and temperature loss, where $\epsilon_E$ is the allowed KL divergence between $\pi_{\theta'}$ and $q(a\mid s)$. 
+\[
+w_{n,b} = \operatorname{stop-grad} [\operatorname{softmax}(Q_{n,b}/\eta)]
+= \frac{\text{exp}(Q_{n,b}/\eta)}{\sum_{n=1}^N \text{exp}(Q_{n,b}/\eta)}
+\]
+\[
+ L_\eta = \eta \epsilon_E + \eta \mathbb{E}_{s \sim B} \left[ \log \mathbb{E}_{a \sim \pi_{\theta'}} \left[ \exp\left(\frac{Q(s,a)}{\eta}\right) \right] \right]
+= \eta \left[\epsilon_E + \frac{1}{B}\sum_{b=1}^B \operatorname{log}\sum_{n=1}^N \text{exp}(Q_{n,b}/\eta) - \operatorname{log}N \right]
+\]
+
+    \State From $\pi_\theta (\cdot \mid s_{t+1})$ and $\pi_{\theta'} (\cdot \mid s_{t+1})$, obtain the Gaussian parameters:
+    \[
+    \mu_\theta,\ \sigma_\theta,\ \mu_{\theta'},\ \sigma_{\theta'}
+    \in \mathbb{R}^{B \times D}.
+    \]
+\State Construct two auxiliary diagonal Gaussian distributions over the full action vector:
+\[\text{To update the mean, standard deviation is fixed:} \quad \pi_{\theta,\mu}(\cdot \mid s_b)
+= \mathcal{N}
+(\mu_{\theta,b},
+\operatorname{diag}(\sigma_{\theta',b}^{2})).
+\]
+\[\text{To update the standard deviation, the mean is fixed:} \quad \pi_{\theta,\sigma}(\cdot \mid s_b)
+=
+\mathcal{N}
+(
+\mu_{\theta',b},
+\operatorname{diag}(\sigma_{\theta,b}^{2})).
+\]
+\State Compute the log-probability for each diagonal Gaussian. The log-probability is the sum of per-dimension log-probabilities for each action dimension:
+\[
+\operatorname{log} \pi_{\theta,\mu}(a_{n,b} \mid s_b) =-\frac{1}{2} \sum_{d =1}^D [(\frac{a_{n,b,d} - \mu_{\theta, b, d}}{\sigma_{\theta',b,d}})^2+\operatorname{log}(2\pi) + 2\operatorname{log}(\sigma_{\theta',b,d})]
+\]
+\[
+\operatorname{log} \pi_{\theta,\sigma}(a_{n,b} \mid s_b) =-\frac{1}{2} \sum_{d =1}^D [(\frac{a_{n,b,d} - \mu_{\theta', b, d}}{\sigma_{\theta,b,d}})^2+\operatorname{log}(2\pi) + 2\operatorname{log}(\sigma_{\theta,b,d})]
+\]
+\State Compute the mean and standard deviation update loss:
+\[
+L_{\theta,\mu} = - \frac{1}{B}\sum_{b=1}^B \sum_{n=1}^N w_{n,b}  \operatorname{log} \pi_{\theta,\mu}(a_{b,d} \mid s_b)
+\]
+\[
+L_{theta,\sigma} = - \frac{1}{B}\sum_{b=1}^B \sum_{n=1}^N w_{n,b}  \operatorname{log} \pi_{\theta,\sigma}(a_{b,d} \mid s_b)
+\]
+\State The decomposed MPO policy likelihood loss is:
+\[
+\mathcal{L}_{\pi}
+=
+\mathcal{L}_{\mu}
++
+\mathcal{L}_{\sigma}.
+\]
+\State Compute the decomposed KL:
+\[KL_{\mu,b,d} = KL(\mathcal{N}(\mu_{\theta',b,d},\sigma^2_{\theta',b,d}) \mid\mid \mathcal{N}(\mu_{\theta,b,d},\sigma^2_{\theta',b,d}))\]
+\[
+KL_{\sigma,b,d} = KL(\mathcal{N}(\mu_{\theta',b,d},\sigma^2_{\theta',b,d}) \mid\mid \mathcal{N}(\mu_{\theta',b,d},\sigma^2_{\theta,b,d}))
+\]     
+
+ \end{algorithmic}
+\end{algorithm}
+
+\begin{algorithm}[H]
+\ContinuedFloat
+\caption{Distributional MPO (continued)}
+\begin{algorithmic}[1]
+\setcounter{ALG@line}{25}
+\Input
+\State Compute the $\alpha$ weights and dual losses for $\alpha$ optimization:
+\[
+\bar{KL}_{\mu,d} = \frac{1}{B}\sum_{b=1}^B KL_{\mu,b,d}
+\qquad
+L_{KL_\mu}= \sum_{d=1}^D \alpha_{\mu,d}(\bar{KL}_{\mu,d})
+\qquad
+L_{\alpha_\mu} = \sum_{d=1}^D \alpha_{\mu,d} (\epsilon_\mu - stopgrad(\bar{KL}_{\mu,d})
+\]
+\[
+\bar{KL}_{\sigma,d} = \frac{1}{B}\sum_{b=1}^B KL_{\sigma,b,d}
+\qquad
+L_{KL_\sigma}= \sum_{d=1}^D \alpha_{\sigma,d}(\bar{KL}_{\sigma,d})
+\qquad
+L_{\alpha_\sigma} = \sum_{d=1}^D \alpha_{\sigma,d} (\epsilon_\sigma - stopgrad(\bar{KL}_{\sigma,d})
+\]
+\State Combine losses:
+\[
+L_{\text{policy}} = L_{\theta,\mu} +L_{\theta,\sigma}\
+\]
+\[
+\mathcal{L}_{EM} = \mathcal{L}_{policy} + \mathcal{L}_{KL} + \mathcal{L}_{dual}=\mathcal{L}_{\theta,\mu} +\mathcal{L}_{\theta,\sigma} + \mathcal{L}_{KL_\mu} + \mathcal{L}_{KL_\sigma} + \mathcal{L}_{\alpha_\mu} + \mathcal{L}_{\alpha_\sigma} +
+\mathcal{L}_{\eta}
+\]
+\Statex \hspace{2.5em}\textbf{Backward Pass}
+\State Compute gradients:
+\[g_Q = \nabla_w \mathcal{L}_Q. \qquad 
+ g_\pi=\nabla_\theta \mathcal{L}_{EM}. \qquad g_{dual}=\nabla_{\text{log}\eta,\text{log}\alpha_\mu,\text{log}\alpha_\sigma}\mathcal{L}_{EM}\]
+\State Clip critic and policy gradients:
+\[
+g_Q
+\leftarrow
+\operatorname{clip}_{40}(g_Q),
+\qquad
+g_{\pi}
+\leftarrow
+\operatorname{clip}_{40}(g_{\pi}).
+\]
+
+\State Apply Adam updates:
+\[
+\psi,w
+\leftarrow
+\operatorname{Adam}_{Q}
+(\psi,w;
+g_Q).
+\qquad
+\theta \leftarrow \operatorname{Adam}_{\pi}
+(\theta;g_{\pi}).\]
+\[
+\log \eta,\log \alpha_{\mu},\log \alpha_{\sigma}
+\leftarrow
+\operatorname{Adam}_{\mathrm{dual}}
+(\log \eta,\log \alpha_{\mu},\log \alpha_{\sigma};
+g_{\mathrm{dual}}).
+\]
+
+\Statex
+\Statex \textbf{NOT IN THE ALGORITHM WRITEUP}
+\textcolor{gray}{
+\State This solves the optimization problem by choosing $q(a \mid s)$ such that the nonparametric distribution puts more probability on actions with high critic values, while not letting $q(a \mid s)$ stray too far from $\pi_{\theta'}$
+ \[
+\operatorname{max}_q \mathbb{E}_s [\mathbb{E}_{a\sim q(\cdot \mid s)}Q(s,a)], \quad \text{subject to} \quad \mathbb{E}_s[D_{KL}(q(\cdot \mid s)\Vert\pi_{\theta'}(\cdot \mid s)] \leq \epsilon_E
+\]
+To do so, the Lagrange multiplier $\eta$ is solved by minimizing the following loss via gradient descent, which is a loss that both contains a term to minimize the KL divergence and 
+\[
+\min_{\eta > 0} L_\eta = \eta \epsilon_E + \eta \mathbb{E}_{s \sim B} \left[ \log \mathbb{E}_{a \sim \pi_{\theta'}} \left[ \exp\left(\frac{Q(s,a)}{\eta}\right) \right] \right]
+= \eta \left[\epsilon_E + \frac{1}{B}\sum_{b=1}^B \operatorname{log}\sum_{n=1}^N \text{exp}(Q_{n,b}/\eta) - \operatorname{log}N \right]
+\]
+The optimized $\eta$ is then used to compute the theoretically optimal target distribution using the closed-form solution:
+\[
+q^*(a \mid s) \propto \pi_{\theta'}(a \mid s) \text{exp}(\frac{Q(s,a)}{\eta})
+\]
+However, because $q*(a \mid s)$ is a continuous distribution over all possible actions, for each sampled action, the importance weight is:
+\[
+w(a_n) = \frac{q^*(a_n \mid s)}{\pi_{\theta'}(a_n \mid s)} \quad \Rightarrow
+\quad w_{n,b} = \operatorname{stop-grad} [\operatorname{softmax}(Q_{n,b}/\eta)]
+= \frac{\text{exp}(Q_{n,b}/\eta)}{\sum_{n=1}^N \text{exp}(Q_{n,b}/\eta)}\]
+}
+\EndInput
+\end{algorithmic}
+\end{algorithm}

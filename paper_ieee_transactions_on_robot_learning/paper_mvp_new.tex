@@ -1,0 +1,896 @@
+\documentclass[lettersize,journal]{IEEEtran}
+\usepackage{amsmath,amsfonts}
+\usepackage{algorithmic}
+\usepackage{array}
+\usepackage[caption=false,font=normalsize,labelfont=sf,textfont=sf]{subfig}
+\usepackage{textcomp}
+\usepackage{stfloats}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{amsthm}
+\usepackage{hyperref}
+\usepackage{cleveref}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{makecell}
+\usepackage{comment}
+\newcommand{\ar}[1]{\textcolor{blue}{[arr: #1]}}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+\newtheorem{proposition}{Proposition}
+
+\newcommand{\va}{\mathbf{a}}
+\newcommand{\vs}{\mathbf{s}}
+
+\newtheorem{remark}{Remark}
+
+\include{harwiltzannotations}
+\include{mathieuannotations}
+\include{sorinaannotations}
+
+\providecommand{\fillin}[1]{\textcolor{red}{#1}}
+
+\usepackage{verbatim}
+\usepackage{graphicx}
+\hyphenation{op-tical net-works semi-conduc-tor IEEE-Xplore}
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+\usepackage{balance}
+\begin{document}
+\title{Never Stop Learning: From Simulation to Hardware with Maximum a Posteriori Policy Optimization}
+\author{Serena Liu$^*$, Mathieu Decker$^*$, Patrick Spieler, Harley Wiltzer, Andrej Orsula, Pedro Roque, Abbas Abdolmaleki, Amir Rahmani, Joel Burdick, Jean-Pierre de la Croix, Elena-Sorina Lupu
+
+
+\thanks{S. Liu is with Harvard University, Jet Propulsion Laboratory, California Institute of Technology, 
+M. Decker, P. Spieler, A. Orsula,  A. Rahmani, J.-P. de la Croix are with Jet Propulsion Laboratory, California Institute of Technology,
+H. Wiltzer is with McGill University \& Mila, A. Abdolmaleki is with Google Deepmind, P. Roque and J. Burdick are with California Institute of Technology, and E.-S. Lupu is with the Openmind Research Institute and Jet Propulsion Laboratory, California Institute of Technology.
+}}
+
+\markboth{}%
+{Learning in Simulation and Continuing to Learn on Hardware with Maximum a Posteriori Policy Optimization}
+
+\maketitle
+
+\begin{abstract}
+It is common in the literature to learn policies in simulation and transfer them to hardware without further learning.
+However, the world in which robots operate is dynamic and too complex to anticipate every possible change.
+Robots may experience degradation or other unforeseen changes that are difficult to capture accurately in a simulator.
+We empirically demonstrate how an off-policy actor-critic method such as Maximum a Posteriori Policy Optimization (MPO) enables a robot to learn in simulation and then not stop learning, but continue on hardware, allowing the policy to adapt to changes encountered in the real world. 
+We evaluate three variants: vanilla MPO, MPO with an ensemble of critics, and MPO with a distributional critic.
+We validate these methods in both simulation and on hardware, using the open-source Open Ant platform and an electric crane. Our results demonstrate the ability to transfer policies from simulation to hardware and continue improving their performance through real-world learning without performance collapse.
+\end{abstract}
+
+\begin{IEEEkeywords}
+learning on hardware, learning in simulation, policy optimization
+\end{IEEEkeywords}
+
+
+
+
+
+\section{Introduction}
+% {\color{purple}
+% Topic Sentence 1: 
+% Simulation has become a tool for training robot policies before deploying them on hardware.
+% }
+
+Simulation has become one of the primary tools for learning policies for robotic tasks using reinforcement learning (RL).
+Graphical Processing Unit (GPU) parallelization has enabled a speedup of the simulation process, allowing for thousands of parallel environments to be used simultaneously for learning, reducing the wall-clock time of learning to hours or even minutes~\cite{makoviychuk2021isaacgymhighperformance, rudin2022learningwalkminutesusing}. Policies learned this way have demonstrated their competence by controlling various systems from legged robots over rough terrain~\cite{Hwangbo_2019, Miki_2022}, flying racing drones~\cite{Kaufmann_2023}, operating excavator arms~\cite{Egli_2022}, to stabilizing the mirrors of a gravitational wave observatory~\cite{doi:10.1126/science.adw1291}.
+
+
+% before deploying them on hardware. Reinforcement Learning (RL) agents obtain policies by optimizing an objective against a simulated model of the interactions between the physical system and its surroundings~\cite{Sutton_2005, doi:10.1177/0278364913495721}. Incorporating physics engines into the simulators has moved them from a validation tool to a core piece of the controls problem~\cite{Todorov_2012, coumans2016pybullet,drake}. 
+% Graphical Processing Unit (GPU) parallelization has enabled a dramatic speedup of the simulation process, allowing for thousands of parallel environments to be used simultaneously for training, reducing the wall-clock time of training to hours or even minutes~\cite{makoviychuk2021isaacgymhighperformance, rudin2022learningwalkminutesusing}. Policies trained this way have demonstrated their competence by controlling various and hard systems from legged robots over rough terrain~\cite{Hwangbo_2019, Miki_2022}, flying racing drones~\cite{Kaufmann_2023}, operating excavator arms~\cite{Egli_2022}, to stabilizing the mirrors of a gravitational wave observatory~\cite{doi:10.1126/science.adw1291}.
+
+% {\color{purple}
+% Topic Sentence 2: However, no simulator can fully capture the complexity and variability of the physical world. 
+% }
+
+However, no simulator can capture the full complexity and variability of our physical world~\cite{javed2024big}. 
+The gap widens further when considering extraterrestrial bodies whose terrain, gravity, and atmosphere are not fully known prior to launch, and where failure means the end of the space mission~\cite{rudin2022catlike,arm2023scientific}. Domain randomization attempts to narrow the gap by randomizing over simulation's model parameters, which yield policies that are robust to some change in the dynamics of any single simulated environment~\cite{tan2018simtoreal, openai_2019}. Nevertheless, which parameters to randomize and over what range, remains an open-ended problem.
+In addition, policies, once deployed on hardware, usually stay frozen and suffer from degraded performance caused by the simulation to reality gap. 
+Recent work investigated using policies learned in simulation as an initialization for the policy that will then be adapted online on hardware~\cite{wu2025simlauncher, as2026whatmatters}.
+
+
+Continuing to adapt a simulation-initialized policy on hardware presents some difficulties. First, current RL algorithms require many environment interactions, some of which are potentially harmful to the physical robot.
+On hardware, the agent interacts with only one environment and it may be impractical to introduce episodic tasks with resets. It is also important to note that the risk tolerance for exploratory actions is much lower on the physical system compared to simulation as these might damage or destroy the hardware~\cite{ibarz2021howtotrain, dulac2021challenges, sharma2023autonomous, lupu2026openant}.
+Second, to speed up learning in simulation, the reward (and often times critic) use observations consisting of privileged information that would not be accessible on hardware, such as base velocity, contact forces and other quantities~\cite{Hwangbo_2019,Miki_2022}, making the network updates impossible in reality. 
+Third, the value function might not translate well between simulation and hardware. Under real dynamics and rewards, its estimate might drift from the ground truth, producing gradients that steer the policy away from its optimal value faster than the critic can uncover the correct dynamics and corresponding returns~\cite{as2026whatmatters, nikishin2022primacy}.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/first_figure.png}
+    \caption{\textbf{Learning in simulation and continuing to learn on hardware.}
+Top: Open Ant~\cite{lupu2026openant} walks back and forth inside a circle. Bottom: electric crane~\cite{das2026safepayloadtransfershipmounted} tracks target with payload. Right: Algorithm structure. The policy and value function are first learned in simulation and then on hardware starting from the simulation initialization.}
+    \label{fig:overview}
+\end{figure}
+
+
+
+Existing methods look for procedural fixes rather than algorithms to enable learning on hardware. 
+For example, common choices are to freeze the critic learning for a fixed number of steps when starting the hardware deployment, lower the learning rate at deployment, reset the optimizer state, retain simulated transitions in a replay buffer, or confine the update to a low dimensional latent variable~\cite{as2026whatmatters, wu2025simlauncher, smith2022walkinthepark}. 
+Each choice introduces parameters that require retuning for every new robot. 
+We instead investigate algorithms and methodologies that do not require further changes between simulation and hardware.
+
+
+\subsection{Contributions}
+The contributions of this paper are as follows:
+\begin{itemize}
+    \item We show that the algorithm {\em Maximum a posteriori Policy Optimization} (MPO) can learn in simulation and continue learning on
+    hardware with no change to the procedure: no warm-up, critic freezing,
+    or optimizer reset, while using the same parameters and replay buffer.
+
+    \item We evaluate three critic variants: standard (MPO), ensemble (EMPO),
+    and distributional (DMPO, categorical and quantile), on both simulation and hardware. In a sim-to-sim transfer on the Open Ant with altered mass, friction,
+    and actuator delay, all MPO variants outperform learning from scratch,
+    whereas Soft Actor-Critic (SAC) collapses in our experiments. On a physical robot, called Open Ant, in a continuing task, all MPO variants
+    improve over 80~min of real-world learning while SAC degrades. On a simulated robotic crane (\Cref{fig:overview}), DMPO continues learning across a change of
+    simulator and task, steadily reducing payload tracking error.
+\end{itemize}
+
+
+\subsection{Paper Structure}
+The remainder of the paper is organized as follows. \Cref{sec:related_work} reviews prior work on learning directly on hardware and continuing reinforcement learning from simulation initialization. Section~\ref{sec:methods} introduces MPO and the critic variants considered in this work. 
+Section~\ref{sec:results} describes and presents findings from the experiments performed both in simulation and hardware. Section~\ref{sec:limitations} discusses the limitations of the approach, and Section~\ref{sec:conclusions} concludes the paper.
+%\sorinacomment{Mathieu, Serena, please  update this before submission}
+
+
+%\paragraph*{Notations}
+%All matrices and vectors
+%are written in bold.
+
+
+\section{Related Work}\label{sec:related_work}
+%Our work aligns with what is currently referred to as continual reinforcement learning in the literature. 
+% However, we deliberately avoid this terminology throughout the paper, as reinforcement learning is inherently designed to be continual and therefore does not require a separate designation.
+
+% \proposestuff[HW]{%
+% Our work aligns with what is currently referred to as continual reinforcement learning in the literature. 
+% However, we deliberately avoid this terminology throughout the paper, as reinforcement learning is inherently designed to be continual and therefore does not require a separate designation.
+% }{%
+% Our work focuses on a particular continual learning problem, stretching beyond the static Markov Decision Process framework encountered in reinforcement learning.
+% In sum, we are interested in deriving a single learning algorithm that can overcome online distribution shift in the environment---say, transferring from simulation to the real world, which may itself be nonstationary---and which continuously leverages its online interactions to improve its performance.
+% }
+% \harleycomment{This sounds like a really risky statement. Doina Precup and some of my Mila friends would probably take offense to this. Not sure if this is a hill you want to die on. People take the distinction of continual RL from regular RL very seriously, e.g. \url{https://arxiv.org/abs/2307.11046}.}
+In this section, we briefly overview the state-of-the-art on learning policies directly on hardware and on sim-to-hardware policy transfers.
+\subsection{Learning directly on hardware from scratch}
+
+% Training a policy directly on hardware is difficult, because human supervision is necessary to reset experiments and monitor hardware status. Furthermore, the trial-and-error process inherent to RL training can lead to hardware degradation. In contrast, learning in simulation is a safer and cheaper alternative for fast prototyping. (https://arxiv.org/pdf/1804.10332, https://doi.org/10.1177/0278364920987859).
+Learning policies directly on hardware avoids the sim-to-real gap because the agent learns under the true system dynamics~\cite{lupu2026openant}, \cite{Tedrake2005LearningTW}.
+Prior work teaching bipedal robots to walk in 20 minutes on hardware noted that nonlinearities in contact forces are hard to model, which makes a simulation-optimized controller unlikely to perform well on the real robot ~\cite{Tedrake2005LearningTW}. World model frameworks like DayDreamer have also been developed to allow real-environment planning and interactions, such that learned behaviors are directly applicable to the real world and simulator inaccuracies are avoided ~\cite{wu2022daydreamerworldmodelsphysical}.
+However, learning from scratch on a real robot is rarely practical under the current algorithms~\cite{as2026whatmatters}. The lack of automatic reset mechanisms requires human supervision to reach initial states and recover from failures~\cite{sharma2023autonomous}. Calculating the reward signal on hardware can require external tracking or learned estimations that might be inaccurate over time~\cite{dulac2021challenges}.
+Furthermore, physical exploration for optimal policies can damage the hardware. Legged robots risk actuator damages with repeated high-impact foot strikes, while underactuated systems like cranes risk collisions during random exploration~\cite{tan2018simtoreal,zamfirache2024adaptive}. In contrast, simulations provide a safe and inexpensive environment for learning an initial policy~\cite{wu2025simlauncher}.
+
+\subsection{Learning on hardware from initialization in simulation}
+
+An approach to reduce hardware usage while permitting learning adaptation to hardware is to learn a policy in simulation, then have the policy continue learning on hardware. Existing on-policy RL methods like Proximal Policy Optimization (PPO) have demonstrated this capability, yet they are extremely sample-inefficient, and their fine-tuning can require hours of hardware operations that risk damage during exploration~\cite{daneshmand2026slowrlsafelowrankadaptation}. Off-policy algorithms serve as a sample-efficient alternative capable of leveraging historical transitions during training, yet due to the sim-to-real gap, these simulation-trained policies often collapse once transferred to hardware. 
+To address this,~\cite{as2026whatmatters} have proposed a recipe to modify the implementation details for an off-policy Actor-Critic method that allows successful online learning, specifically by tuning the replay buffer and actor-critic synchronization, yet this approach lacks theoretic justification and only allows stable learning with particular recipe formulations.~\cite{smith2022walkinthepark} demonstrates fine-tuning policies on hardware from simulator-trained-priors, but the domain is only limited to quadrupeds learning locomotion tasks, and the training relies on an imitation reward based on a reference motion, which is not applicable for robot tasks where the optimal motion is not defined or known. 
+% \subsection{RL finetuning of VLAs on Hardware}
+% {\color{purple}
+% Topic Sentence 3: RL finetuning of VLAs (maybe)
+% }
+% More recently, methods emerge that combine the fast execution and task-learning of RL with the generalizability of vision-language-action (VLA) models. Xu et al. (https://arxiv.org/html/2604.23073v1) integrates a lightweight online RL policy with a pre-trained VLA, and demonstrates high-performance robot manipulation within hours of online training, but it necessitates training the VLA with an RL token representation. Furthermore, Guo et al.(10.1109/ICRA55743.2025.11127299.) found that directly applying RL to large VLA models without tuning of the VLA can lead to training instability. More generally, online RL processes can be extremely unstable when applied to large neural networks. (source 18, 19, 20)
+% This approach in-fact uses an actor-critic framework similar in spirit to KL-regularized RL methods like MPO, but instead constraints the actor by a VLA reference chunk. However, this approach neccessitates a VLA pretrained with an RL token representation. This paper thus explores the capabilities for a pure RL approach of actor-critic online learning, with no pretrained foundation model priors.
+
+% \subsection{Plasticity in Deep Reinforcement Learning}
+% This paper uses deep learning for function approximations, inheriting its known short comings during learning. Neural network loss of plasticity and catastrophic forgetting are two core problems that impact our scenario. Deep learning is used in two phases: first a training stage where the weights change, and second, an inference stage where the weights are frozen. ~\cite{dohare2024plasticity} show that under standard practices, if the second stage is instead another learning phase, performance degrades until the network learns no better than a linear model~\cite{dohare2024plasticity}. Two findings have a strong impact on our scenario. First, when friction between an ant's feet and the floor changes at a set rate, PPO adapts to the first change and performs worse at each subsequent one~\cite{dohare2024plasticity,schulman2017proximalpolicyoptimizationalgorithms}; this is typically an environment change the agent might see when leaving the simulator. Second, value-based agents cycling through Atari games lose the ability to learn good policies, as the active neurons of the value network grow sparser, the gradients vanish~\cite{abbas2023lossplasticitycontinualdeep}. This shows that not only does the policy deal with these deep learning bottlenecks but the critic network does as well. Three key parameters to keep track of: neurons become dormant, the average weight magnitude grows and the effective rank of the representation drops~\cite{dohare2024plasticity, sokar2023dormant, lyle2023understandingplasticityneuralnetworks}. With this information, we can see that after a long simulation training run, the policy and critic reach hardware in a state where further learning is low. Simulation training carries a cost as well as a benefit: a longer run yields a policy that transfers better on its first deployment but a network that adapts more slowly afterwords.
+% \mathieucomment{Should it be mentioned that we are not tackling the deep learning bottlenecks?}
+
+
+\section{Methods}\label{sec:methods}
+% {\color{purple}
+% Topic Sentence: Motivate why MPO and not something else? What are the requirements?
+% }
+We investigate using a model-free algorithm for learning on hardware starting from a policy and value function learned in simulation.
+Our requirements for such an algorithm are as follows.
+First, the algorithm should be sample-efficient, which is the case for off-policy RL, such that learning on hardware happens in reasonable time. This reduces the wear and tear of the robot due to substantially suboptimal behavior following a domain shift.
+Therefore, we rule out on-policy methods like Stream-X~\cite{elsayed2026streamingdeepreinforcementlearning} or PPO~\cite{schulman2017proximalpolicyoptimizationalgorithms}.
+Second, our solution should avoid arbitrary heuristics like when to learn the actor and the critic or mixing the replay buffers. 
+Ideally, the algorithm should treat simulation and hardware as a single continuous stream of experience, so that the transition between them requires no changes to the procedure.
+In this work, we investigate if Maximum a Posteriori Policy Optimization (MPO)~\cite{mpo} is a good candidate algorithm.
+MPO has been applied in several sim-to-real settings, such as for the Laser Interferometer Gravitational-Wave Observatory (LIGO) experiment~\cite{doi:10.1126/science.adw1291}, or in the magnetic control of tokamak plasmas~\cite{degrave2022magnetic}.
+
+In this section, we review the main components of MPO.
+
+\subsection{Problem Formulation}
+
+Consider a Markov decision process (MDP) consisting of a continuous state $\vs\in\mathcal{S}$, actions $\va\in\mathcal{A}$, transition probabilities $p(\vs_{t+1}|\vs_{t}, \va_{t})$, a reward function $r(\vs, \va)\in\mathbb{R}$ and a discounting factor $\gamma\in[0, 1)$.
+The policy $\pi(\va \mid \vs; \boldsymbol{\theta})$, parametrized by $\boldsymbol{\theta}\in\mathbb{R}^d$ is assumed to specify a probability distribution over action choices given any state. 
+
+We define the notion of a Markov sequence $\tau_\pi=\left\{\left(\vs_0, \va_0\right) \ldots\left(\vs_T, \va_T\right)\right\}$ sampled by following the policy $\pi$; i.e. $\tau_\pi \sim p_\pi(\tau)$ with $p_\pi(\tau)=p\left(\vs_0\right) \prod_{t>=0} p\left(\vs_{t+1} \mid \vs_t, \va_t\right) \pi\left(\va_t \mid \vs_t\right)$ and the expected return $\mathbb{E}_{\tau_\pi}\left[\sum_{t=0}^{\infty} \gamma^t r\left(\vs_t, \vs_t\right)\right]$.
+
+
+\begin{table}[t]
+\centering
+\caption{Summary of main quantities appearing in \Cref{sec:algorithm}.}
+\label{tab:notation}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Quantity} & \textbf{Description} \\
+\midrule
+$i$ & Iteration of the MPO algorithm \\
+$q(\va \vert \vs)$ & Variational (auxiliary) distribution \\
+$\pi_{\boldsymbol{\theta}}$ & Policy parametrized by neural network weights $\boldsymbol{\theta}$ \\
+$\pi_{\boldsymbol{\theta'}}$ & Target policy parametrized by neural network weights $\boldsymbol{\theta'}$ \\
+$Q_{{\boldsymbol{\theta}_i}}(\vs, \va; \boldsymbol{\phi}_i)$ & Action-value function of $\pi_{\boldsymbol{\theta}_i}$, parametrized by $\boldsymbol{\phi}_i$ \\
+$Q_{{\boldsymbol{\theta}'_i}}(\vs, \va; \boldsymbol{\phi}'_i)$ & Target action-value function of $\pi_{\boldsymbol{\theta}'_i}$, parametrized by $\boldsymbol{\phi}'_i$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Algorithm}\label{sec:algorithm}
+% MPO uses the probabilistic inference formulation~\cite{DBLP:journals/corr/abs-1805-00909}, which casts the RL problem (finding a policy which maximizes expected return) as that of inference in a particular
+% probabilistic model~\cite{DBLP:journals/corr/abs-1806-06920}\harleycomment{As discussed offline, this isn't quite correct, I can try to fix this up shortly.}. For this, a likelihood function is constructed as
+% \begin{equation}\label{eq:optimality}
+% p(O=1 \mid \tau) \propto \exp \left(\sum_t r_t / \alpha\right),
+% \end{equation}
+% with $\alpha$ a temperature parameter and $r_t$ the reward at time $t$.
+% \harleycomment{\eqref{eq:optimality} applies specifically to the special case where the reference policy / prior over actions is uniform, which is not the case in MPO.}
+% Intuitively, $O$ can be interpreted as the event of obtaining maximum reward
+% by choosing an action; or the event of succeeding at the RL task [].
+% by choosing an action and $\tau $ as a Markov sequence defined above.
+
+% {\color{purple}
+% Topic Sentence 2: Show how the problem formulation related to the standard maximizing reward formulation.
+% }
+
+
+% Next, we show the equivalence of the conventional formulations of RL and the inference problem formulation.
+% \begin{proposition}\label{prop:finite_horizon}
+%     A finite-horizon undiscounted return formulation can be cast as inference problem by constructing
+% a suitable probabilistic model via a likelihood function 
+
+% with $\alpha$ a temperature parameter, $O$ as the event of obtaining maximum reward
+% by choosing an action and $\tau $ as a Markov sequence defined above.
+% \end{proposition}
+% \begin{proof}
+
+% \end{proof}
+
+% \begin{remark}
+% In the case of~\Cref{prop:finite_horizon} for discounted return, 
+% \end{remark}
+
+% \subsection{Maximum Aposteriori Policy Optimization}
+
+
+Inspired by the (variational) Expectation-Maximization (EM) algorithm and its accompanying monotonic likelihood improvement properties, MPO alternates between variational inference of an optimal trajectory distribution $q$ (the E step) and policy distillation towards this distribution (the M step), yielding a similar monotone improvement guarantee~\cite{10.1111/j.2517-6161.1977.tb01600.x}.
+
+% The connection between MPO and EM is as follows: the ``latent variable'' is the desired event of optimality, $O=1$, whose likelihood under a policy $\pi_\theta$ is defined as in~\eqref{eq:optimality}, while the ``observed data'' is the trajectory $\tau$. 
+% Since computing $\log p_{\pi_\theta}(O=1)$ is intractable to maximize directly, MPO instead introduces a variational (auxiliary) distribution $q(\va \mid \vs)$ over actions and optimizes the evidence lower bound (ELBO) as follows
+% \begin{equation}\label{eq:J_q_pi}
+% \begin{aligned}
+% \log p_\pi(O=1) & =\log \int p_\pi(\tau) p(O=1 \mid \tau) d \tau \\ & \geq \int q(\tau)\left[\log p(O=1 \mid \tau)+\log \frac{p_\pi(\tau)}{q(\tau)}\right] d \tau \\
+% & =\mathbb{E}_q\left[\sum_t r_t / \alpha\right]-\operatorname{KL}\left(q(\tau) \| p_\pi(\tau)\right) \\
+% & =\mathcal{J}(q, \pi),
+% \end{aligned}
+% \end{equation}
+% where $p_\pi$ is the trajectory distribution induced by policy $\pi(a \mid s)$ and $q(\tau)$ is an auxiliary distribution over trajectories.
+% We note that $Q$ is conventionally used to denote the action-value function in reinforcement learning and should not be confused with lower-case $q$.
+% Like in the EM algorithm, MPO alternates between two steps: The E-step optimizes $J$ in~\eqref{eq:J_q_pi} with respect to $q$. 
+% The M-step then updates the parametric policy in a supervised learning step using the
+% reweighted state-action samples from the E-step as targets.
+
+
+
+There are two principal components of MPO: (1) policy evaluation, whereby the value function $Q$ of the current policy is estimated, and (2) policy improvement, whereby the policy $\pi$ is optimized via the E- and M-step towards the optimal trajectory distribution regularized towards the learned value function and the previous policy.
+
+The main quantities of MPO appearing in this section are summarized in~\Cref{tab:notation}.
+In contrast to typical off-policy value-gradient algorithms, MPO does not require gradients through the action-value $Q$ function to update the policy, as it uses samples from this function to compare different actions in a given state.
+We highlight the specific design choices made in our work. 
+For a detailed description of the method, we refer the reader to~\cite{mpo}.
+
+\subsubsection{Policy Improvement}
+We assume a structure for the variational distribution $q$ over trajectories which factors in the same as way as $p_\pi$, i.e. $q(\tau) = p(\vs_0) \Pi_{t>0} p(\vs_{t+1}|\vs_t, \va_t)q(\va_t|\vs_t)$ and the objective
+\begin{equation}\label{eq:eq_J}
+\mathcal{J}(q, \boldsymbol{\theta})=\mathbb{E}_q\left[\sum_{t=0}^{\infty} \gamma^t\left[r_t-\alpha \mathrm{KL}(q_t \| \pi_t )\right]\right]+ \\ \log p(\boldsymbol{\theta}),
+\end{equation}
+which is the posterior log-likelihood of trajectory optimality under a particular graphical model of the Markov Decision Process~\cite{10.1111/j.2517-6161.1977.tb01600.x,DBLP:journals/corr/abs-1805-00909}, for $p(\boldsymbol{\theta})$ a prior over policy parameters, and where $q_t := q(\cdot\mid\vs_t), \pi_t := \pi(\cdot\mid\vs_t, \boldsymbol{\theta})$.
+
+
+In the \textbf{E-step of iteration $i$} we perform a partial maximization of $\mathcal{J}(q, \boldsymbol{\theta})$ with respect to $q$ given $\boldsymbol{\theta}=\boldsymbol{\theta}_i$.
+Due to the difficulty of calibrating the temperature $\alpha$ relative to the return and the general suboptimality of the solution to \eqref{eq:eq_J} \cite{jhaveri2026convergence},
+MPO starts by setting $q=\pi_{\boldsymbol{\theta}_i}$ and estimating the unregularized action-value function $Q_{\boldsymbol{\theta}_i}(\vs, \va)$ (see the Policy Evaluation step).
+The optimization that we solve for $q$ is
+\begin{equation}\label{eq:eq_for_q}
+\begin{aligned}
+& \max _q \mathbb{E}_{\mu(\vs)}\left[\mathbb{E}_{q(\va \mid \vs)}\left[Q_{\theta_i}(\vs, \va)\right]\right] \\
+& \text { subject to } \mathbb{E}_{\mu(\vs)}\left[\operatorname{KL}\left(q(\va \mid \vs), \pi\left(\va \mid \vs, \boldsymbol{\theta}_i\right)\right)\right]<\epsilon,
+\end{aligned}
+\end{equation}
+where $\mu(\vs)$ is the stationary distribution and $\epsilon>0$ a parameter.
+
+It is known \cite{10.1111/j.2517-6161.1977.tb01600.x} that the optimum of \eqref{eq:eq_for_q} can be expressed in closed form via $q(\va\mid\vs) \propto \pi(\va\mid\vs, \boldsymbol{\theta}_i)\exp(Q_{\theta_i}(\vs, \va) / \eta^\star)$, where $\eta^\star\in\mathbb{R}$ is the solution to a convex stochastic optimization problem \cite[equation (8)]{10.1111/j.2517-6161.1977.tb01600.x}.
+In practice, rather than computing $\eta^\star$ at each step, MPO estimates it online with a single gradient step.
+In the \textbf{M-step of iteration} $i$, given $q_i$, we optimize a lower bound $J$ with respect to $\boldsymbol{\theta}$ such as
+$$
+\boldsymbol{\theta}_{i+1} = \arg\max_{\boldsymbol{\theta}} J(q_i, \boldsymbol{\theta}),
+$$
+which corresponds to a weighted maximum a posteriori estimation problem where samples are weighted by the variational distribution from the E-step.
+
+
+
+
+\subsubsection{Policy Evaluation}
+
+In this step, we estimate the action-value function of the policy $Q_{\boldsymbol{\theta}_i}(\vs, \va; \boldsymbol{\phi})$.
+% \harleycomment{I'm guessing this notation comes from MPO, but I don't like it---sometimes we write $Q$ as a function on the state-action space, sometimes it takes three arguments...}
+The original algorithm makes use of the Retrace algorithm~\cite{DBLP:journals/corr/MunosSHB16} for off-policy correction in $n$-step bootstrap targets.
+% \harleycomment{Isn't Retrace a variant of TD(n) with some type of truncated importance sampling? Did we actually try Retrace in this work?}
+However, some preliminary experiments showed that plain $\mathrm{TD}(n)$ (without off-policy correction) achieves better performance, and we therefore use plain $\mathrm{TD}(n)$ instead.
+
+\subsection{Maximum a Posteriori Policy Optimization with Ensemble  Critic (EMPO)}
+% {\color{purple}
+% Topic Sentence 1: Motivation for changing the critic.
+% }
+A critic learned in simulation estimates the expected return under the simulator's transition function. On hardware, that function is different: the same action in the same state yields a different next state and a different reward. Therefore, the current action-value function's estimates are wrong wherever the dynamics differ. An ensemble of critics measures this uncertainty: members trained on the same data agree where the data constrain them and disagree elsewhere~\cite{osband2016bootstrapped}.
+% A pessimistic ensemble\harleycomment{What is a ``pessimistic ensemble''? I think the framing should be more about how you aggregate the ensemble---the ensemble itself is not optimistic or pessimistic (from my understanding), you are just using a pessimistic statistic to scalarize it.} has also kept a pretrained policy from degrading when learning continues on new data~\cite{lee2021offline}.
+
+%\harleycomment{%
+%It's a little confusing to refer to both ensemble-based and distributional critics as ``distributional'', because they both estimate different forms of uncertainty. Maybe ``probabilistic critics'' instead?
+%}
+
+% These critics instead learn the discounted return distribution itself, which
+% includes the randomness contributed by rewards, by stochastic dynamics, and by the policy~\cite{bellemare2017distributional,dabney2018quantile}. Two properties of such critics matter for our application. The learned distribution retains the information that an expectation discards, so the sensor noise and parameter variation seen during randomized training are modeled rather than averaged out. Predicting a distribution acts as an auxiliary task, which empirically yields richer representations of the critic's output as well as lower-variance gradients from transitioning to a density estimation versus a $l_2$-regression~\cite{bellemare2017distributional,barthmaron2018d4pg}. We therefore ask whether replacing the nature of MPO's critic changes what survives the transfer to hardware.
+
+% {\color{purple}
+% Topic Sentence 2: Ensemble Critic
+% }
+
+Ensemble methods look to replace the point estimate of action-values with a set of estimates, while leaving the rest of MPO's logic intact. We learn $K$ state-action value functions $Q_{\boldsymbol{\theta}}(\vs, \va,{\boldsymbol{\phi}_k})$, each an ordinary scalar critic with its own parameters, optimizer and its own periodical copied targets $Q_{\boldsymbol{\theta}'}(\vs, \va, {\boldsymbol{\phi}'_k})$.
+Each critic is independently initialized which allows for different prediction even when seeing the same batch of data at the same time, capturing the epistemic uncertainty of the agent in its new environment.
+
+The ensemble enters the algorithm in two places. First, the ensemble supplies a conservative estimate in the bootstrap target. At each learner step~$l$, we draw a two-member subset $\mathcal{K}_l$ uniformly at random from the set of critics indexed by $\{1, \dots, K\}$ and use it for the whole minibatch. For each transition, we sample $N$ actions $\boldsymbol{a}_{t+n}^{j} \sim \pi(\cdot \mid \boldsymbol{s}_{t+n}; \boldsymbol{\theta}')$ from the target policy. The target takes the minimum value out of the ensemble $Q_{\boldsymbol{\theta}'}\!\left(\boldsymbol{s}_{t+n}, \boldsymbol{a}_{t+n}^{j}; \boldsymbol{\phi}'_{k}\right)$ with $k\in\mathcal{K}_l$ at each sampled action and then averages over actions,
+\begin{equation}
+  y_{t} = \sum_{i=0}^{n-1} \gamma^{i} r_{t+i}
+        + \gamma^{n} \, \frac{1}{N} \sum_{j=1}^{N}
+          \min_{k \in \mathcal{K}_l}
+          Q_{\boldsymbol{\theta}'}\!\left(\boldsymbol{s}_{t+n}, \boldsymbol{a}_{t+n}^{j}; \boldsymbol{\phi}'_{k}\right),
+  \label{eq:empo-target}
+\end{equation}
+and every member regresses onto this target. The minimum lowers the target where the members disagree. A minimum over two members is the clipped double-Q target of TD3~\cite{fujimoto2018td3}, and drawing the two from a larger ensemble follows REDQ~\cite{chen2021redq}. Because the minimum always covers two members, the strength of the pessimism does not grow with $K$; because a new pair is drawn at every step, every member contributes to the targets over time.
+%\harleycomment{What do you mean by resampling $\mathcal{K}$? That's a set, not a distribution / random variable. Also, I don't see any resampling anywhere in equations.}
+
+
+Second, in the E-step, where the ensemble supplies a risk-neutral estimate, the action-values that are used to build the non-parametric policy $q$ are the ensemble mean over all $K$ members
+\begin{equation}
+  \begin{aligned}
+    \bar{Q}\!\left(\boldsymbol{s}_{t+n}, \boldsymbol{a}_{t+n}^{j}\right)
+      &= \frac{1}{K} \sum_{k=1}^{K}
+         Q_{\boldsymbol{\theta}'}\!\left(\boldsymbol{s}_{t+n}, \boldsymbol{a}_{t+n}^{j}; \boldsymbol{\phi}'_{k}\right), \\
+    w_{j}
+      &\propto \exp\!\left(\frac{\bar{Q}\!\left(\boldsymbol{s}_{t+n}, \boldsymbol{a}_{t+n}^{j}\right)}{\eta}\right),
+  \end{aligned}
+  \label{eq:empo-estep}
+\end{equation}
+with the temperature $\eta$ obtained from the same dual problem as in MPO~\cite{mpo}.
+%We separate the two because they answer different questions: the target asks what return to believe, where disagreement is a reason for caution, and the E-step asks which of the sampled actions to favor, where penalizing disagreement would suppress exactly the actions the ensemble has yet to resolve.
+The target uses a conservative estimate to limit overestimation bias in the bootstrapped return~\cite{fujimoto2018td3}. The E-step uses the mean instead, because a conservative estimate may steer the policy away from actions on which the critics disagree, and the agent must try those actions for the disagreement to shrink.
+
+\subsection{MPO with  Distributional Critic (DMPO)}
+% {\color{purple}
+% Topic Sentence 2: Distributional Critic
+% }
+For consistency with standard notations in distributional RL, we denote the distributional critic as $Z_\phi(s,a)$ rather than $Q$. The categorical distributional critic, C51, proposed by~\cite{bellemare2017distributional}, seeks to learn a categorical distribution of return values rather than a single scalar Q-value. Algorithmically, the distributional Bellman operator preserves multimodality in return distributions, which can lead to more stable learning and robustness against nonstationary policies~\cite{bellemare2017distributional}. The discrete distribution $Z_\phi$ is parametrized by the number of fixed supports $N \in \mathbb{N}$ and return bounds $V_{\min},V_{\max} \in \mathbb{R}$. The supports are \[\{z_i = V_{\min} + j \Delta z: 0 \leq j < N \}, \Delta z:= \frac{V_{\max} - V_{\min}}{N-1}\]
+In learning the distributional critic, the Bellman optimality operator \(\mathcal{T}  \) applies to every support, such that 
+\[
+\mathcal{T} Z_{\boldsymbol{\phi}'}(\boldsymbol{s}_t, \boldsymbol{a}_t) = r_{t:t+n} + \gamma D_{t:t+n} Z_{\boldsymbol{\phi}'}(\boldsymbol{s}_{t+n}, \boldsymbol{a}_{t+n}), 
+\]
+% \harleycomment{Are you actually doing $n$-step bootstrapping (with $n > 1$)? I think this was first studied for distributional critics in \url{https://arxiv.org/abs/2207.07570}, and off memory, the extension to multi-step bootstrapping was fairly nontrivial.}
+Almost always, the Bellman update \(\mathcal{T}Z_{\boldsymbol{\phi}'}\) and the parametrization \(Z_{\boldsymbol{\phi}}\) have disjoint supports~\cite{bellemare2017distributional}, thus a projection step is taken to distribute each probability mass attached to the shifted supports of \(\mathcal{T}Z_{\boldsymbol{\phi}'}\) back to the original fixed supports based on linear distances.  However, C51 is restricted to assigning probabilities to a priori fixed set of possible returns. Setting the bounds require domain knowledge, and we empirically found that an incorrectly set range of returns leads to poor learning. 
+
+
+QR-DQN is an alternative distributional Q-learning algorithm that addressed this challenge with C51 by learning discrete return quantiles \(z\) for each state-action pair;
+particularly, it models the return distribution $Z(\vs, \va) = (z_i)_{i=1}^{M}$ via equally-weighted particles $z_i$. The particle $z_i$ is learned via quantile regression to estimate the $i$th \emph{quantile midpoint}, that is, the $(2i -1)/2M$-quantile of the return, which in turn approximates the return distribution over the space of empirical distributions in the 1-Wasserstein metric.
+In this work, we estimate a distributional critic of this nature during the policy evaluation step of MPO.
+
+
+% , where \(y_j\) is the \(j\)-th Bellman target quantile
+% \[
+% \delta_{mj} = y_j - z_m,
+% \]
+% The Huber loss is
+% \[
+% H_{\kappa}(\delta)
+% =
+% \begin{cases}
+% \frac{1}{2}\delta^2,
+% & |\delta| \leq \kappa, \\[6pt]
+% \kappa\left(|\delta|-\frac{1}{2}\kappa\right),
+% & |\delta| > \kappa.
+% \end{cases}
+% \]
+ % \\
+% {\color{purple} Topic 4: Risk-aware Critic: explain briefly how risk aversion was integrated into the }
+% \(Q = -\frac{1}{\lambda} \log (\sum_k p_k e ^{- \lambda z_k})\)
+
+
+
+
+\section{Results} \label{sec:results}
+
+First, we introduce the implementation details for MPO, DMPO, and EMPO (\Cref{sec:implementation_details}). 
+Next we show the results in simulation for the Open Ant and the electric crane, along with the hardware results for the Open Ant.
+
+\subsection{Implementation Details}\label{sec:implementation_details}
+For MPO, DMPO, and EMPO, we developed our own PyTorch implementations based on the ACME~\cite{hoffman2020acme} implementation. We additionally developed Quantile-DMPO, based on the QR-DQN implementation from the DeepMind DQN framework~\cite{dqnzoo2020github}.  
+Next, we list the implementation details from ACME, which were also adopted in our PyTorch implementation.
+\paragraph{Policy Output Transformation}
+For the policy network's mean output head, no transformation is applied.
+% , as follows
+% \[
+% u_\mu(\vs) = \mathbf{W}_\mu h(\vs) + \mathbf{b}_\mu
+%  \quad \Rightarrow \quad \mu(\vs)= u_\mu (\vs) 
+% \]
+For the standard deviation, Softplus is applied. This is a smooth, continuously differentiable activation function  defined as \(f(x) = \ln(1 + e^x)\). It acts as a smooth approximation to the ReLU function and is primarily used to constrain neuron outputs to strictly positive values, as follows
+\[\mathbf{u}_\sigma (\vs) = \mathbf{W}_\sigma \mathbf{h}(\vs) + \mathbf{b}_\sigma \]
+\[
+\boldsymbol{\sigma}(\vs) = \frac{\sigma_{\mathrm{init}}}{\operatorname{Softplus}(0)}\,
+\operatorname{Softplus}\big(\mathbf{u}_\sigma(\vs)\big) + \sigma_{\min}\mathbf{1},
+\]
+where $\mathbf{h}(\vs) \in \mathbb{R}^{H}$ is the output of the last hidden layer,
+$\mathbf{W}_\sigma \in \mathbb{R}^{D \times H}$ and $\mathbf{b}_\sigma \in \mathbb{R}^{D}$ are the weights and bias of the standard deviation layer,
+$D$ is the action dimension, $\sigma_{\min} = 10^{-4}$ and $\sigma_{\mathrm{init}} = 0.7$.
+$\mathbf{W}_\sigma$ is initialized with variance scaling (scale $10^{-4}$) and $\mathbf{b}_\sigma$ with zeros,
+so $\mathbf{u}_\sigma(\vs) \approx \mathbf{0}$ at the start of training.
+Dividing by $\operatorname{softplus}(0) = \ln 2$ then gives
+$\boldsymbol{\sigma}(\vs) \approx (\sigma_{\mathrm{init}} + \sigma_{\min})\mathbf{1}$:
+every action dimension starts with a standard deviation of roughly $0.7$, with only small deviations from it due to the small-scaled weight initialization.
+\paragraph{Action Penalization}
+An action penalization cost is introduced for actions sampled by the policy to discourage invalid actions as in~\cite{DBLP:journals/corr/abs-2005-07513}
+\[ c(a_n) = - \Vert a_n - \text{clip}(a_n, -1, 1) \Vert_2, \]
+with $a_n$ being the action indexed by $n$ in the action vector $\va$.
+This penalty is factored into the sample weights in the MPO E-step.
+%\(w_i\) for constructing \(q(\va \mid \vs)\), where \(\eta_P\) is a learnable action-penalization dual variable
+% \[
+% w_{n}^P 
+%     = \frac{\text{exp} (c(a_{n})/\eta_P)}{\sum_{n=1}^N \text{exp}(c(a_{n})/\eta_P)} ,
+% \]
+% which appears 
+\paragraph{Action Clipping}
+Before actions are passed into the critic network, they are clipped to the environment's action bounds. Policy network output actions are only clipped in the environment, while the replay buffer stores the unclipped action.
+\paragraph{Weight initialization}
+The weights of the action-policy network are sampled from a truncated normal distribution truncated at \(\pm 2 \sigma\).
+\paragraph{LayerNorm}
+Layer normalization is applied once, after the first linear layer, in both the actor and critic. This step  standardizes the activations coming from different types of observation inputs.
+% with \(\sigma_{\min}=10^{-6}\) and \(\sigma_{\mathrm{init}}=0.3\) and $\mathbf{W}_\sigma$ being 
+% Having $\text{softplus}(0)$ in the denominator ensures that even if the network scale head outputs \(u_\sigma(s)\approx 0\), the standard deviation would be $\sigma(s) \approx \sigma_{\mathrm{init}}+\sigma_{\min}
+% $. 
+% This makes the initial standard deviation controlled by the explicit hyperparameter
+% \(\sigma_{\text{init}}\), and the actor's \(\sigma\) change more gently with respect to the raw scale-head output, which could lead to less aggressive actor changes.
+% \paragraph{Expected Returns Estimation}
+% Q-learning uses the objective of maximizing future returns under a greedy policy when constructing the boostrapped state value. In the actor-critic framework, this state value is constructed as an expected return under the current policy. When implementing the quantile critic in MPO,
+% sample \(M = 4\) next-actions from the actor.
+% \[
+% \va'_1, ..., \va'_4 \sim \pi'(\cdot \mid \vs_{t+1}) \qquad
+% \]
+% Then, compute quantile Huber loss for each action and average the four losses before critic update.
+
+\subsection{Experiment Setup - Open Ant}\label{sec:exp_open_ant}
+\subsubsection{Environment Modifications (Simulation)}
+\begin{table}[t]
+\centering
+\caption{Physical parameters of the modified environments.}
+\label{tab:ant_sim12_differences}
+\begin{tabular}{lccc}
+\toprule
+Environment & Total Mass [kg] & Friction  & Actuator Delay [s] \\
+\midrule
+Open Ant Env 1  &1.168  & 0.6 & 0.12 \\
+Open Ant Env 2  & 1.468 & 0.8 & 0.4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+We demonstrated MPO, EMPO, and DMPO in a custom simulation environment: the Simulated Open Ant, which is a simulation for the Open Ant~\cite{lupu2026openant}. We constructed two environments: one being the default environment given in~\cite{lupu2026openant}, and one where certain properties are altered. The modified properties are presented in~\Cref{tab:ant_sim12_differences}. 
+The agent learned in the first environment for N steps. We then loaded the resulting checkpoint and the agent continued to learn in the second environment. 
+\subsubsection{Open Ant Task (Hardware)}\label{subsubsec:ant_task}
+The Open Ant task uses the Open Ant platform~\cite{lupu2026openant}, a physical counterpart to the standard Gymnasium Ant environment, built specifically to allow RL algorithms learn directly on hardware.
+The robot is a four-legged platform with actuated hip and knee joints on each leg, and the agent's actions correspond to joint-level commands for each actuator, as shown in~\Cref{fig:overview}.
+
+The task is for the robot to move back-and-forth within a circle. The reward definition is
+\begin{equation}
+  r_t = \left(\boldsymbol{p}_t - \boldsymbol{p}_{t-1}\right)^{\top} \boldsymbol{u}_t,
+  \label{eq:ant_reward}
+\end{equation}
+where $\boldsymbol{p}_t$ is the planar position of the robot at time $t$, $\boldsymbol{p}_{t-1}$ is the planar position at time $t-1$, and $\boldsymbol{u}_t$ is a unit vector defined as in~\cite{lupu2026openant}.
+The advantage of the back-and-forth task (\Cref{fig:hardware_back_and_forth}), in contrast to the forward task specified in the Gymnasium Ant, is that it does not require the user to bring a physical robot back to the origin when it reaches the edge of the learning arena. 
+In this way, the robot learns forever, with minimal user intervention.
+This task is treated as a continuing, non-episodic problem: the robot is not reset, and the agent learns from one uninterrupted stream of experience.
+% \subsubsection{Algorithms}\label{subsubsec:ant_algos}
+% We focused only on off-policy model-free RL due to their improved sample efficiency when learning online, and as baseline, we considered Soft Actor-Critic (SAC)~\cite{haarnoja2018softactorcriticoffpolicymaximum}, using the CleanRL implementation~\cite{huang2022cleanrl}. For MPO, DMPO, and EMPO, we developed our own PyTorch implementations based on the Google DeepMind ACME~\cite{hoffman2020acme} framework. 
+% incorporating the modifications from~\cite{as2026whatmatters}.
+
+%\paragraph{Walker 2D Task} 
+%The Walker2D task uses MuJoCo's Walker2D environment~[]. 
+%The agent controls the robot's actuators to achieve forward locomotion. The %task reward encourages the agent to move forward while maintaining a stable %and upright posture.
+%Note that, compared to the Open Ant, this is an episodic task.
+%We show the results in Figure X ...
+\subsection{Experiment Setup - Electric Crane}\label{subsec:crane_exp}
+\subsubsection{Environment Modifications (Simulation)}\label{subsubsec:crane_env}
+We created 2 simulation environments that model the same physical system: a three-degree-of-freedom slew–hoist crane with a suspended payload that is anchored to a base that undergoes time-varying multi-dimensional motions, as seen in~\Cref{fig:overview}. The two differ in their dynamics formulations.
+
+The first simulator is an analytical Lagrangian model, implemented in CasADi~\cite{Andersson2019} and integrated with an adaptive ODE solver. Its state contains the slew and luff angles, the cable length, and the roll and pitch of the cable and the payload relative to the vertical. A proportional--integral loop tracks the commanded velocities through the slew and luff torques and the cable tension, and the base motion enters the equations of motion as a prescribed pose, velocity, and acceleration. The second simulator is a MuJoCo/MJX rigid-body model. The base and the payload are free bodies, the cable is a spatial tendon, integrated-velocity actuators apply the commands, and a weld to a kinematic body imposes the base motion.
+%The first is an analytical Lagrangian model implemented in CasADi~\cite{Andersson2019} and integrated with an adaptive ODE solver. The crane configuration is parameterized by slew and luff angles and tether length, while the tether and payload orientations are represented by roll–pitch angles relative to gravity. Generalized forces consist of slew and luff joint torques and a cable tension; desired joint velocities are tracked by an outer proportional–integral loop. Prescribed base motion enters the equations of motion through the base pose and its first and second time derivatives. 
+
+%The second environment is a MuJoCo/MJX rigid-body model. The crane base and payload are free bodies, slew and luff are hinge joints, and the cable is modeled as a spatial tendon between the boom tip and the payload attachment. Joint and hoist commands are applied through integrated-velocity actuators with internal proportional–derivative gains. Base motion is imposed by welding the crane base to a mocap body whose pose follows a prescribed trajectory.
+
+\subsubsection{Electric Crane Tasks (Simulation)}\label{subsubsec:crane_task}
+In both simulators, the task is to keep the lower end of the payload on a target that moves along a figure-eight trajectory in the horizontal plane, 
+\begin{equation}
+    \begin{aligned}
+        \boldsymbol{p}_{\mathrm{ref}}(t) = & \boldsymbol{c}
+    + R \left[\sin\varphi(t),\ \sin\varphi(t)\cos\varphi(t),\ 0\right]^{\top},\\
+  \varphi(t) = &\frac{2\pi t}{T} + \varphi_0,
+    \end{aligned}
+\end{equation}
+where $\boldsymbol{c}$ is the center, $R$ the half-length, $T$ the period, and
+$\varphi_0$ the initial phase. In addition to  tracking the moving target, the crane must compensate for a periodic, wave like motion of its base. The reward is defined as follows
+\begin{equation}
+  \begin{aligned}
+    r = {}& -\|\mathbf{e}\|^2 - 0.01\,\|\boldsymbol{\omega}\|^2 - 0.2\,\|\mathbf{v}\|^2 \\
+          & - 0.1\,\|\mathbf{u}\|^2 - 4\times10^{-4}\,\|\dot{\mathbf{u}}\|^2,
+  \end{aligned}
+  \label{eq:crane_reward}
+\end{equation}
+where $\mathbf{e}$ is the position of the lower end of the payload relative to
+the target, $\boldsymbol{\omega}$ and $\mathbf{v}$ are the angular and linear
+velocities of the payload, $\mathbf{u}$ is the commanded slew, luff, and hoist
+velocity, and $\dot{\mathbf{u}}$ is its rate of change.
+
+In the MuJoCo/MJX model, each of the 2048 parallel environments samples its own figure-eight target trajectory parametrized by several parameters. These parameters are resampled with the dynamics parameters every 1024 steps. Episodes last 20~s, so each covers 0.5 to 1.25 target trajectory loops, and the base follows a randomized periodic motion. 
+
+In the CasADi model, the target follows a single figure-eight from this distribution, the base is static, and the crane tracks the target for 57~minutes
+without resets.
+
+
+
+%First, in the MuJoCo/MJX simulation we define an episodic point tracking task. The agent learns in the model in episodes of 20~s. For each episode, the target is a
+%fixed point drawn uniformly within $\pm 0.4$~m of a nominal point 1.4~m from the slew axis and 1.0~m below the luff pivot, and the base follows a randomized periodic motion.
+
+%In the second task, we define a figure-eight tracking problem, the agent learns
+%in the CasADi model. The target moves along a figure-eight in the horizontal
+%plane around the same nominal point. The figure-eight is 0.44~m long along the
+%boom and 0.22~m wide, and the target completes one loop every 20~s. The crane is
+%never reset, so the agent learns from one continuing stream of experience
+%The base motion is a parameter that can be set. Results are presented for a static platform.
+
+
+
+\subsection{Simulation Results - Open Ant}\label{sec:sim_results_open_ant}
+For each algorithm, 30 seeds are run in Sim 1, and after 80 simulation minutes (40,000 timesteps at dt = 0.12~[s]), the trained actor, critic, replay buffer, and optimizer states are loaded into Sim 2, allowing the agent to continue learning in the changed environment. We also tested each algorithm's performance in Sim 2 in evaluation mode, with no learning / network updates, and each algorithm if they begin learning from scratch in Sim 2. Figure~\ref{fig:mpo_empo_sim} and Table~\ref{tab:performance_metrics} demonstrates the following across all variations of the MPO algorithm:
+
+1. The final average reward achieves a higher value when  learning in Sim 2 with a sim 1-learned prior, than when learning from scratch in the second simulation within the 80 minutes window. 
+
+2. The starting average reward value at the beginning of Sim 2 in the continual learning case is higher compared to the starting reward value when learning from scratch in the second simulation, as expected.
+
+3. All variations of the MPO algorithm show an upward learning curve in Sim 2 learning, while the reward obtained by SAC in Sim 2 learning drops to zero at around 100 minutes.
+
+\Cref{fig:sim_10thpercentile_overlay} compares the mean reward with the bottom 10th percentile of rewards achieved at every time point in sim 2 learning. It can be observed that all variations of MPO, even the bottom 10th percentile, attained a higher final average reward.
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/sim_ant_all_algos.png}
+    \caption{ (Simulation Results) Continuing to learn on Open Ant~\cite{lupu2026openant} from Sim1 to Sim2 across 4 variants of the MPO algorithms and SAC (baseline).}
+    \label{fig:mpo_empo_sim}
+\end{figure}
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/ant-sim-10thpercentile.png}
+    \caption{(Simulation Results) Comparison of average reward per second obtained when continuing to learn in Sim2, and the bottom 10th percentile of reward per second when continuing to learn, across 30 seeds.}
+    \label{fig:sim_10thpercentile_overlay}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Open Ant Simulation metrics across algorithms.}
+\label{tab:performance_metrics}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Algorithm} &
+\makecell[c]{\textbf{Area [cm]}\\\textbf{(Sim2 - Eval)}} &
+\textbf{Eval [cm/s]} &
+\textbf{Sim1 [cm/s]} &
+\makecell[c]{\textbf{Sim2 [cm/s]}\\\textbf{Continual}} &
+\makecell[c]{\textbf{Sim2 [cm/s] }\\\textbf{Scratch}} \\
+\midrule
+
+SAC
+& $-460.50$
+& $5.75 \pm 0.10$
+& $19.77 \pm 0.10$
+& $0.68 \pm 0.13$
+& $9.31 \pm 0.23$ \\
+
+MPO
+& $152.32$
+& $4.49 \pm 0.40$
+& $17.26 \pm 0.41$
+& $8.47 \pm 0.08$
+& $7.61 \pm 0.41$ \\
+
+DMPO
+& $106.62$
+& $5.33 \pm 0.34$
+& $17.83 \pm 0.41$
+& $8.81 \pm 0.14$
+& $7.20 \pm 0.52$ \\
+
+Q-DMPO
+& $118.82$
+& $5.39 \pm 0.31$
+& $17.82 \pm 0.48$
+& $8.95 \pm 0.15$
+& $7.69 \pm 0.51$ \\
+
+EMPO
+& $312.71$
+& $4.54 \pm 0.37$
+& $18.36 \pm 0.38$
+& $9.92 \pm 0.23$
+& $6.05 \pm 0.76$ \\
+
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+
+
+\subsection{Hardware Results - Open Ant}\label{sec:hw_results_open_ant}
+Hardware experiments test whether an agent trained in simulation
+continues to improve when learning continues after being transferred to the physical robot. For each algorithm, we selected an agent at the end of learning in Sim~1, after 80~min of sim training, including its policy, its critic(s), replay buffer and optimizer states.  The agent and its learned state are loaded into the Open Ant.  It continued learning the
+back-and-forth task defined in~\ref{subsubsec:ant_task} from the first step, with
+the parameters of Tables~\ref{tab:environment_parameters}
+and~\ref{tab:sac_parameters}. We ran each algorithm five times for 80~minutes.
+
+All methods lost reward in the transfer to hardware. At the end of the runs,
+they differed less than they had in simulation (Table~\ref{tab:HW_performance_metrics}). After 80~min on hardware, the reward per second was $11.74 \pm 0.33$~[cm/s] for DMPO, $11.17 \pm 1.09$~[cm/s] for EMPO, $10.41 \pm 1.23$~[cm/s] for SAC, and $9.99 \pm 1.20$~[cm/s] for MPO
+These values are 34\% (DMPO), 39\% (EMPO), 42\% (MPO), and 47\% (SAC) below the reward each method reached at the end of Sim~1. The differences between SAC, MPO, and EMPO were smaller than the spread across runs. DMPO ended with the highest reward value and with the smallest spread.
+
+The methods differed more in the direction of change than in the final level. Over the run, the reward per second of SAC fell from $15.24 \pm 0.35$~[cm/s], whereas that of MPO, EMPO, and DMPO rose from $7.19 \pm 0.48$, $9.53 \pm 1.04$, and $9.25 \pm 0.74$~[cm/s] (Figure~\ref{fig:hw_all}).
+
+These results suggest that MPO and its variants, with no modification and with
+the hyperparameters used in simulation, can continue to learn on hardware from
+an agent that was first learned in simulation. SAC instead declined over the runs
+(Figure~\ref{fig:hw_all}) and ended at $10.41 \pm 1.23$~[cm/s], 47\% below its
+Sim~1 reward and the largest drop of all methods
+(Table~\ref{tab:HW_performance_metrics}). On hardware the MPO variants differ from SAC in the direction of change more than in the final level. We suspect that the bounded policy update of MPO contributes: the KL constraints limit how far the policy moves in one update, so an inaccurate critic misleads the policy only slowly, whereas the actor of SAC follows the gradient of the critic directly. We have
+not tested this explanation. Among the MPO variants, DMPO ended highest and with the smallest spread at $11.74 \pm 0.33$~[cm/s], followed by EMPO at $11.17 \pm 1.09$~[cm/s] and MPO ending lowest of the variants at $9.99 \pm 1.20$~[cm/s]. Vanilla MPO also ended lowest among the variants in Sim~2 ($8.47$~[cm/s], Table~\ref{tab:performance_metrics}), which suggests that the ensemble and distributional critics help after a change in dynamics. With five runs per variant, these differences are trends rather than findings, and longer runs with more seeds would show whether they persist. Similar experiments training from scratch and evaluating the policies still need to be studied before concluding anything.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/hw_all_stats.pdf}
+    \caption{ (Hardware Results) Continuing to learn on Open Ant~\cite{lupu2026openant} from sim-trained policy. Mean average reward across 5 seeds with one standard deviation envelop.}
+    \label{fig:hw_all}
+\end{figure}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\linewidth]{figures/robots_back_and_forth.jpg}
+    \caption{\textbf{Overhead snapshots during run-time learning from physical experience}. The {\color{cyan}cyan} circle represents the boundary where the reward direction (the {\color{blue}blue} arrow) changes direction if the Physical Ant exceeds it. In the first figure, the robot travels towards 11 o'clock. In the second figure, it approaches the boundary. In the third figure, the reward direction flips and in the last two figures, we see the ant traveling in the direction of the reward direction.}
+    \label{fig:hardware_back_and_forth}
+\end{figure}
+
+% \begin{figure}[t]
+%     \centering
+%     \includegraphics[width=\linewidth]{figures/ant_overlay_back_and_forth.png}
+%     \caption{\textbf{Overlay during run-time learning of back and forth task}}
+%     \label{fig:overlay_ant_back_and_forth}
+% \end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Open Ant hardware metrics across algorithms.}
+\label{tab:HW_performance_metrics}
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Algorithm} &
+\makecell[c]{\textbf{Sim1 [cm/s]}} &
+\makecell[c]{\textbf{Hardware [cm/s]}\\\textbf{Continual}} \\
+\midrule
+
+SAC
+& $19.77 \pm 0.10$
+& $10.41 \pm 1.23$ \\
+
+MPO
+& $17.26 \pm 0.41$
+& $9.99 \pm 1.20$ \\
+
+DMPO
+& $17.83 \pm 0.41$
+& $11.74 \pm 0.33$ \\
+
+EMPO
+& $18.36 \pm 0.38$
+& $11.17 \pm 1.09$ \\
+
+\bottomrule
+\end{tabular}
+\end{table}
+
+% \begin{table}[t]
+% \centering
+% \caption{MPO/EMPO/DMPO Parameters for the Open Ant simulation and hardware experiments.}
+% \label{tab:environment_parameters}
+% \begin{tabular}{lcc}
+% \toprule
+% \textbf{Parameter} & \textbf{Value} & \textbf{Comment} \\
+% \midrule
+% Discount factor $\gamma$ & 0.92 & \\
+% Batch size & 512 & \\
+% Policy step size & $3\times10^{-4}$ & \\
+% Critic step size & $10^{-3}$ & \\
+% $\epsilon_\eta$ & 0.1 & \\
+% $\epsilon_{\mu\text{-KL}}$ & 0.0025 & \\
+% $\epsilon_{\sigma\text{-KL}}$ & $10^{-6}$ & \\
+% Number of sampled actions & 64 & \\
+% Dual learning rate & $10^{-3}$ & \\
+% TD horizon & 5 \\
+% Target policy update period & 100 & \\
+% Target critic update period & 100 & \\
+% Critic ensemble size & 3 & EMPO only \\
+% $V_{\min}$ & $-500$ & C51 critic only \\
+% $V_{\max}$ & $50$ & C51 critic only \\
+% Number of atoms & 101 & C51 critic only \\
+% Number of quantiles & 201 & Quantile critic only \\
+% \bottomrule
+% \end{tabular}
+% \end{table}
+
+% \begin{table}[t]
+% \centering
+% \caption{SAC parameters for the Open Ant hardware experiments and simulation results.}
+% \label{tab:sac_parameters}
+% \begin{tabular}{lcc}
+% \toprule
+% \textbf{Parameter} & \textbf{Value} & \textbf{Comment} \\
+% \midrule
+% Discount factor $\gamma$ & 0.92 & \\
+% Batch size & 256 & \\
+% Policy step size & $3\times10^{-4}$ &  \\
+% Critic step size & $10^{-3}$ &  \\
+% Entropy step size & $10^{-3}$ &  \\
+% Entropy coefficient $\alpha$ & Autotuned & Initialized at $1.0$  \\
+% Warm Up & 2000 & Environment steps \\
+% Policy network update frequency & 2 & \\
+% Target network update frequency & 1 & \\
+% Target smoothing coefficient $\tau$ & 0.005 & Polyak averaging \\
+% \bottomrule
+% \end{tabular}
+% \end{table}
+
+\subsection{Simulation Results - Electric Crane} \label{sec: sim_rewards_crane}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/DMPOcrane.png}
+    \caption{(Simulation Results) Evaluation in the CasADi model - Horizontal path of the bottom of the payload while DMPO continued to learn. Time ordered 50~s windows show error evolution. Blue is the figure-eight target, Colored path is the payload path. Note a frame mismatch which causes an offset in the x-direction. }
+    \label{fig:crane_paths}
+\end{figure}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/DMPOcrane_reward.jpg}
+    \caption{CasADi model - Squared tracking error of the payload with a moving average over 100~[s]; the pale band is the 4~[s]-smoothed error}
+    \label{fig:crane_error}
+\end{figure}
+
+The crane experiment tests whether a DMPO agent learned in one simulator keeps improving in a simulator with different dynamics. The agent learned in the MuJoCo/MJX model for a total of 21.5~hours of wall clock time on randomized figure-eights (Section~\ref{subsubsec:crane_task}). We followed the same agent transfer procedure described in previous section into the CasADi model. There, the agent continued to learn on a single figure-eight with a static base for 57~minutes without resets. The reward was unchanged, but the agent took the mean action of its policy and performed 0.125 learner updates per transition instead of 0.0156 updates per transition in the MuJoCo/MJX model. We report the squared tracking error, the first term of~\eqref{eq:crane_reward}, averaged over a 50~[s] window.
+
+DMPO kept improving the policy in the CasADi model, first by damping the swing of the payload and then by reducing its offset from the target (Figures~\ref{fig:crane_error} and~\ref{fig:crane_paths}). \begin{comment}Evaluated without learning on the same figure-eight, the policy had a mean squared error of \fillin{[x]}~[m] in the MuJoCo/MJX model and \fillin{[x]}~[m] in the CasADi model\end{comment}. In the first window of continued learning (20--70~s), the payload oscillated about its mean path, and the mean squared error was 0.075~[$\text{m}^2$]. By 800--850~s the oscillation had disappeared and the error was 0.062~[$\text{m}^2$]. It then stayed near this level, at 0.064~[$\text{m}^2$] at 2550--2600~[s]. The error keeps dropping, finally reaching 0.043~[$\text{m}^2$] at 3400--3449~[s], 43\% below the first window. Within each loop, the error was largest on the outer lobe of the figure-eight. This peak fell from about 0.15 to 0.09~[$\text{m}^2$], whereas the smallest error stayed near 0.02~[$\text{m}^2$]. The remaining error was systematic rather than oscillatory: in the final window, the payload overshot the outer lobe by about 0.3~[$\text{m}^2$] and fell short of the inner lobe by about 0.1~[$\text{m}^2$].
+
+These results suggest that DMPO, with no change to its algorithm, can keep improving a crane policy after it moves to a simulator with different dynamics, as the MPO variants did on the Open Ant hardware. The two stages of improvement hint at how this happens. The fast swing of the payload disappeared within the first 800~[s], whereas the slower, systematic offset changed little for about 27~minutes and then shrank. The offset along the boom may come from a difference in how the two models represent the luff and cable dynamics. The result may also arise as the policy observes the target position, but not its velocity. We have not tested either explanation. Like the Open Ant analysis, the evidence is limited. It comes from a single run without a from-scratch reference, and the continued run differed from training in its update rate and in its use of the mean action. The final error also remains large: a mean squared error of 0.043~[$\text{m}^2$] corresponds to a root-mean-square distance of about 0.21~[m], close to the 0.22~[m] half-length of the figure-eight. Longer runs and more
+seeds would show whether the error keeps falling.
+
+\begin{table*}[t]
+\centering
+\caption{Hyperparameters for each algorithm tested for each experiment setup.}
+\label{tab:DMPO_crane_parameters}
+\label{tab:environment_parameters}
+\label{tab:sac_parameters}
+\begin{tabular}{lccl}
+\toprule
+\textbf{Parameter} & \textbf{Crane} & \textbf{Open Ant} & \textbf{Comment} \\
+\midrule
+\multicolumn{4}{l}{\textit{Shared}} \\
+Discount factor $\gamma$            & 0.99             & 0.92             & \\
+Policy step size                    & $3\times10^{-4}$ & $3\times10^{-4}$ & \\
+Critic step size                    & $10^{-3}$        & $10^{-3}$        & \\
+\midrule
+\multicolumn{4}{l}{\textit{MPO / EMPO / DMPO}} \\
+Batch size                          & 512              & 512              & \\
+$\epsilon_\eta$                     & 0.1              & 0.1              & \\
+$\epsilon_{\mu\text{-KL}}$          & 0.0025           & 0.0025           & \\
+$\epsilon_{\sigma\text{-KL}}$       & $10^{-6}$        & $10^{-6}$        & \\
+Number of sampled actions           & 64               & 64               & \\
+Dual learning rate                  & $10^{-3}$        & $10^{-3}$        & \\
+TD horizon                          & 5                & 5                & \\
+Target policy update period         & 100              & 100              & \\
+Target critic update period         & 100              & 100              & \\
+Critic ensemble size                & --               & 3                & EMPO only \\
+$V_{\min}$                          & $-500$           & $-500$           & C51 critic only \\
+$V_{\max}$                          & $50$             & $50$             & C51 critic only \\
+Number of atoms                     & 101              & 101              & C51 critic only \\
+Number of quantiles                 & --               & 201              & Quantile critic only \\
+\midrule
+\multicolumn{4}{l}{\textit{SAC}} \\
+Batch size                          & --               & 256              & \\
+Entropy step size                   & --               & $10^{-3}$        & \\
+Entropy coefficient $\alpha$        & --               & Autotuned        & Initialized at $1.0$ \\
+Warm-up                             & --               & 2000             & Environment steps \\
+Policy network update frequency     & --               & 2                & \\
+Target network update frequency     & --               & 1                & \\
+Target smoothing coefficient $\tau$ & --               & 0.005            & Polyak averaging \\
+\bottomrule
+\end{tabular}
+\end{table*}
+% \begin{table}[t]
+% \centering
+% \caption{DMPO parameters for the electric crane simulation results.}
+% \label{tab:DMPO_crane_parameters}
+% \begin{tabular}{lcc}
+% \toprule
+% \textbf{Parameter} & \textbf{Value} & \textbf{Comment} \\
+% \midrule
+% Discount factor $\gamma$ & 0.92 & \\
+% Batch size & 512 & \\
+% Policy step size & $3\times10^{-4}$ & \\
+% Critic step size & $10^{-3}$ & \\
+% $\epsilon_\eta$ & 0.1 & \\
+% $\epsilon_{\mu\text{-KL}}$ & 0.0025 & \\
+% $\epsilon_{\sigma\text{-KL}}$ & $10^{-6}$ & \\
+% Number of sampled actions & 64 & \\
+% Dual learning rate & $10^{-3}$ & \\
+% TD horizon & 5 \\
+% Target policy update period & 100 & \\
+% Target critic update period & 100 & \\
+% $V_{\min}$ & $-500$ & C51 critic only \\
+% $V_{\max}$ & $50$ & C51 critic only \\
+% Number of atoms & 101 & C51 critic only \\
+% \bottomrule
+% \end{tabular}
+% \end{table}
+
+\section{Limitations and Potential Extensions}\label{sec:limitations}
+
+Our experiments demonstrate that MPO can continue to learn after an environment transfer in three settings, not that it does so in general. We tested one task on each of two ant platforms, and the crane only in simulation. The evidence is also small: five 80~min runs per algorithm on hardware, without frozen-policy or from-scratch baselines, and a single crane run. Continued learning did not avoid all losses: after the change to Sim~2, every MPO variant first fell below its frozen policy before recovering.
+
+Finally, we suspect but have not tested that the KL constraints of MPO explain why it keeps learning where SAC does not. 
+Future work should repeat the crane experiment on hardware, run longer experiments with more seeds and hardware baselines, and ablate the KL bounds and the retained simulation buffer. Learning for hours or days will also require rewards computed from onboard sensors, safe exploration, and attention to the loss of plasticity in long-trained networks~\cite{dohare2024plasticity}.
+%{\color{red} Topic Sentence 1: we have not done a comprehensive study to see wheather MPO works in all the cases}
+
+%We demonstrated learning in simulation and continuing to learn on hardware using MPO in several settings such as the Open Ant ....
+%However, there is no guarantee and we have not done a comprehensive study to see wheather MPO works in all the cases.
+
+\section{Conclusions}\label{sec:conclusions}
+This paper asks whether a robot can learn in simulation and then keep learning on hardware with the same algorithm, instead of relying on procedural fixes at transfer time. Our results suggest that MPO and its ensemble and distributional variants can provide such  learning between simulated and real environments. In a simulated change of dynamics on the Open Ant, the reward value of every MPO variant ended above both its frozen policy and the same algorithm learning from scratch, whereas the SAC reward fell  below its frozen policy value. On the physical Open Ant, the reward of the MPO variants rose over 80~min of learning, whereas that of SAC fell; the variants with ensemble and distributional critics ended with the highest reward performance. 
+
+On a simulated crane, DMPO reduced the mean squared tracking error of the payload by 43\% after moving to a second simulator with different dynamics. These results indicate that the choice of learning algorithm can make learning on hardware from a simulated model possible without changes to the procedure at the transfer. How far this holds beyond the settings we tested remains open (Section~\ref{sec:limitations}).
+
+
+
+% \begin{thebibliography}{1}
+% https://arxiv.org/pdf/2110.05457 \\
+% https://arxiv.org/pdf/2602.20220 \\
+% https://arxiv.org/pdf/2405.10315 \\
+
+% 18. E. Parisotto, F. Song, J. Rae, R. Pascanu, C. Gulcehre, S. Jayakumar, M. Jaderberg, R. L. Kaufman, A. Clark, S. Noury, et al., “Stabilizing transformers for reinforcement learning,” in International conference on machine learning. PMLR, 2020, pp. 7487–7498.
+% 19. M. Andrychowicz, A. Raichuk, P. Stańczyk, M. Orsini, S. Girgin, R. Marinier, L. Hussenot, M. Geist, O. Pietquin, M. Michalski, et al., “What matters for on-policy deep actor-critic methods? a large-scale study,” in International conference on learning representations, 2020.
+% 20. K. Ota, D. K. Jha, and A. Kanezaki, “Training larger networks for deep reinforcement learning,” arXiv preprint arXiv : 2102.07920, 2021.
+% \end{thebibliography}
+
+
+\bibliographystyle{ieeetr}
+\bibliography{paper_ieee_transactions_on_robot_learning/references}
+
+
+\end{document}

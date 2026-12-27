@@ -1,0 +1,223 @@
+\documentclass{article}
+
+%_________________________________Packages______________________________________
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\usepackage{caption}
+\usepackage{comment}
+\usepackage{csquotes}
+\usepackage{float}
+\usepackage[margin=0.75in]{geometry}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{mathtools}
+\usepackage{subcaption}
+\usepackage{svg}
+\usepackage{tabularx}
+\usepackage{tikz}
+\usepackage{wasysym}
+\usepackage{cleveref}
+\usepackage{minted}
+\usepackage[margin=1in]{geometry}
+\usepackage{algorithm}
+\usepackage{caption}
+\usepackage{algpseudocode}
+\usepackage{amsmath}
+\algblock{Input}{EndInput}
+\algnotext{EndInput}
+
+%--------------------------------------------------------------------------
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    filecolor=magenta,      
+    urlcolor=cyan,
+    pdftitle={Overleaf Example},
+    pdfpagemode=FullScreen,
+    }
+
+\newcommand{\LongState}[1]{%
+  \State \parbox[t]{\dimexpr\linewidth-1em\relax}{#1}%
+}
+
+
+
+\newif\ifshowcomments
+\showcommentstrue   % <-- set to 
+
+\ifshowcomments
+  \newcommand{\sorina}[1]{\textcolor{teal}{Sorina: #1}}
+  \newcommand{\mathieu}[1]{\textcolor{purple}{Mathieu: #1}}
+\else
+  \newcommand{\sorina}[1]{}
+  \newcommand{\mathieu}[1]{}
+\fi
+
+\usepackage{amsthm}
+\newtheorem{theorem}{Theorem}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}{Corollary}[theorem]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem*{remark}{Remark}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+%-------------------------------------------------------------------------------
+
+%_________________________________Algorithms____________________________________
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\algblock{Input}{EndInput}
+\algnotext{EndInput}
+\algblock{Output}{EndOutput}
+\algnotext{EndOutput}
+%-------------------------------------------------------------------------------
+
+\title{Online RL - Mathieu Decker}
+\author{}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+
+\section{Related Work}
+
+\section{Methods}
+
+We start by introducing the main components of the vanilla MPO from~\cite{MPO} and present the modifications done 
+
+\subsection{Markov Decision Processes}
+
+We define our environment as a Markov Decision Process (MDP) $(\mathcal{S},\mathcal{A},R,P,\gamma)$~\cite{MDP}, with $\mathcal{S}$ our state space, $\mathcal{A}$ the action space, $R: \mathcal{S} \times \mathcal{A} \to \mathbb{R}$ the reward function returning the reward perceived by the agent for taking action $a$ in state $s$ and $P(s' \mid s, a)$ the transition kernel specifying
+the dynamics of the environment. The discount factor $\gamma \in [0,1)$
+trades off immediate against long-term reward.
+
+
+
+\subsection{Vanilla Maximum a Posteriori Policy Optimization (MPO)}
+
+        \input{Mathieu_notes_MPO-EMPO/mpo}
+    \subsubsection{Algorithm}
+        \input{Serena/mpo-newalgo}
+
+\cleardoublepage
+\subsection{Ensemble MPO}
+    \subsubsection{Modifications}
+        \input{Mathieu_notes_MPO-EMPO/e-mpo}
+    \subsubsection{Pseudo Algorithm}
+        \input{Mathieu_notes_MPO-EMPO/e-mpo_algo}
+    
+
+
+IQN parameterises the inverse CDF of the return distribution,
+\[
+Z_\theta(s, a, \tau) \;\approx\; F^{-1}_{Z^\pi(s,a)}(\tau), \qquad \tau \in [0, 1],
+\]
+where \(Z^\pi(s, a) = \sum_{t \ge 0} \gamma^t r_t \mid s_0 = s,\, a_0 = a\) is the random return under \(\pi\).
+A scalar Q-value is recovered by integrating over \(\tau\):
+\(Q_\theta(s, a) = \mathbb{E}_{\tau \sim \mathcal{U}(0,1)}[ Z_\theta(s, a, \tau) ]\).
+
+\subsection{Architecture}
+
+State--action embedding \(\psi : \mathcal{S} \times \mathcal{A} \to \mathbb{R}^d\):
+\[
+\psi(s, a) \;=\; \mathrm{MLP}_\psi\!\big([\,s\,;\,a\,]\big).
+\]
+Cosine quantile embedding \(\phi : [0,1] \to \mathbb{R}^d\) with \(n\) basis frequencies:
+\[
+\phi_j(\tau) \;=\; \mathrm{ReLU}\!\Bigg(\, \sum_{i=0}^{n-1} \cos(\pi\, i\, \tau)\, w_{ij} \,+\, b_j \,\Bigg),
+\qquad j = 1, \dots, d.
+\]
+Quantile output via Hadamard fusion and a small head \(f_\theta : \mathbb{R}^d \to \mathbb{R}\):
+\[
+Z_\theta(s, a, \tau) \;=\; f_\theta\!\big(\, \psi(s, a) \,\odot\, \phi(\tau) \,\big).
+\]
+
+\subsection{Quantile Huber Loss}
+
+Asymmetric pinball loss for quantile fraction \(\tau\):
+\[
+\rho_\tau(\delta) \;=\; \big(\tau - \mathbb{I}\{\delta < 0\}\big)\,\delta.
+\]
+Huber-smoothed variant with threshold \(\kappa\) (typically \(\kappa = 1\)):
+\[
+\rho^\kappa_\tau(\delta) \;=\; \big|\,\tau - \mathbb{I}\{\delta < 0\}\,\big| \cdot \frac{\mathcal{L}_\kappa(\delta)}{\kappa},
+\qquad
+\mathcal{L}_\kappa(\delta) =
+\begin{cases}
+\tfrac{1}{2}\delta^2 & |\delta| \le \kappa, \\[2pt]
+\kappa\!\left(|\delta| - \tfrac{1}{2}\kappa\right) & |\delta| > \kappa.
+\end{cases}
+\]
+
+\subsection{Critic Update}
+
+\begin{algorithm}[H]
+\caption{IQN critic update (one gradient step)}
+\label{alg:iqn-update}
+\begin{algorithmic}[1]
+\Require Replay buffer \(\mathcal{D}\); online critic \(Z_\theta\); target critic \(Z_{\bar\theta}\); target actor \(\pi_{\bar\phi}\)
+\Require Discount \(\gamma\); Huber threshold \(\kappa\); learning rate \(\eta\)
+\Require Quantile sample sizes \(N\) (prediction), \(N'\) (bootstrap)
+\State Sample minibatch \(\{(s_b, a_b, r_b, s'_b, d_b)\}_{b=1}^B \sim \mathcal{D}\)
+\State Sample \(\tau_{b,i}  \sim \mathcal{U}(0,1)\), \(\;i = 1,\dots,N\)  \Comment{prediction fractions}
+\State Sample \(\tau'_{b,j} \sim \mathcal{U}(0,1)\), \(\;j = 1,\dots,N'\) \Comment{bootstrap fractions}
+\State \textbf{(continuous control)} \(\;a'_b \sim \pi_{\bar\phi}(\cdot \mid s'_b)\)
+\Statex \textbf{(discrete / DQN-style)} \(\;a'_b = \arg\max_{a'} \tfrac{1}{K}\sum_{k=1}^K Z_\theta(s'_b, a', \tilde\tau_{b,k})\), \(\tilde\tau_{b,k} \sim \mathcal{U}(0,1)\)
+\State \textbf{TD targets (no grad):}
+\(\quad \hat T_{b,j} \;\gets\; r_b + \gamma\,(1 - d_b)\, Z_{\bar\theta}\!\big(s'_b,\, a'_b,\, \tau'_{b,j}\big)\)
+\State \textbf{Predictions:}
+\(\quad \hat Z_{b,i} \;\gets\; Z_\theta\!\big(s_b,\, a_b,\, \tau_{b,i}\big)\)
+\State \textbf{Pairwise TD errors:}
+\(\quad \delta_{b,i,j} \;\gets\; \mathrm{sg}\!\big[\hat T_{b,j}\big] - \hat Z_{b,i}\)
+\State \textbf{Quantile Huber loss:}
+\[
+\mathcal{L}(\theta) \;=\; \frac{1}{B}\sum_{b=1}^{B} \frac{1}{N'} \sum_{i=1}^{N} \sum_{j=1}^{N'} \rho^\kappa_{\tau_{b,i}}\!\big(\delta_{b,i,j}\big)
+\]
+\State \(\theta \gets \theta - \eta\, \nabla_\theta \mathcal{L}(\theta)\)
+\State Periodically sync targets: \(\bar\theta \gets \theta\) (hard) or \(\bar\theta \gets (1-\tau_{\mathrm{p}})\bar\theta + \tau_{\mathrm{p}}\theta\) (Polyak)
+\end{algorithmic}
+\end{algorithm}
+
+\textbf{Note.} The pinball loss is \emph{asymmetric in} \(\delta\), so its sign convention matters: \(\delta = T - Z\) (target minus prediction), and the indicator \(\mathbb{I}\{\delta < 0\}\) tests this signed difference. Inverting it changes which quantile is being learned. The \(1/N'\) normalisation makes the inner sum an unbiased Monte Carlo estimate of the bootstrap expectation; the outer sum over \(N\) trains all prediction quantiles simultaneously.
+
+\subsection{Recovering scalar \(Q\) for the actor}
+
+Wherever the actor needs a scalar critic value (E-step weights, policy gradient, MPO temperature dual, etc.), use a Monte Carlo estimate of the expectation:
+\[
+Q_\theta(s, a) \;=\; \mathbb{E}_{\tau \sim \mathcal{U}(0,1)}\!\big[\, Z_\theta(s, a, \tau)\,\big]
+\;\approx\; \frac{1}{K} \sum_{k=1}^{K} Z_\theta(s, a, \tilde\tau_k), \qquad \tilde\tau_k \sim \mathcal{U}(0,1).
+\]
+\(K = 32\) is a standard choice; this is independent of \(N, N'\).
+
+\subsection{Risk-sensitive policies via distortion}
+
+Substituting \(\mathcal{U}(0,1)\) with a distorted sampling distribution \(\beta : [0,1] \to [0,1]\) yields a risk-sensitive Q-estimate without changing the critic:
+\[
+Q^\beta_\theta(s, a) \;=\; \mathbb{E}_{u \sim \mathcal{U}(0,1)}\!\big[\, Z_\theta(s, a, \beta(u))\,\big].
+\]
+Standard choices:
+\begin{align*}
+\textbf{CVaR}_\alpha\text{ (lower-tail averse):} \quad & \beta(u) = \alpha u, \quad \alpha \in (0, 1] \\
+\textbf{Wang}_\eta\text{:} \quad & \beta(u) = \Phi\!\big(\Phi^{-1}(u) + \eta\big) \\
+\textbf{Power}_\eta\text{:} \quad & \beta(u) =
+\begin{cases}
+u^{\,1/(1+|\eta|)} & \eta \ge 0 \\
+1 - (1-u)^{\,1/(1+|\eta|)} & \eta < 0
+\end{cases}
+\end{align*}
+Risk-sensitive control swaps \(\mathcal{U}(0,1)\) for \(\beta\) only at the \emph{policy improvement} step (i.e.\ when computing \(Q\) used in the E-step weights or policy gradient); the critic loss continues to use uniform \(\tau, \tau'\) so that the full distribution is learned.
+        
+
+\section{Results}
+    \subsection{Pendulum}
+    \subsection{Ant}
+    \subsection{Crane}
+
+\cleardoublepage
+\bibliographystyle{abbrv}
+\bibliography{Mathieu_notes_MPO-EMPO/references}
+\end{document}

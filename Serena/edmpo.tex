@@ -1,0 +1,69 @@
+\begin{algorithm}[H]
+\caption{Distributional Maximum a Posteriori Policy Optimization (DMPO)}
+\begin{algorithmic}[1]
+\Input
+    \State Initialize replay memory $\mathcal{D}$ to capacity $C$
+    \State Initialize critic $Z_w$ with weights $w$ and target critic $Z_{w'}$ with $w' = w$
+    \State Initialize policy $\pi_\theta$ with weights $\theta$ and target policy $\pi_{\theta'}$ with $\theta' = \theta$
+    \State Initialize hyperparameters $\epsilon_E$, $\epsilon_\mu$, $\epsilon_\sigma$, $\operatorname{log}\eta_Q$, $\operatorname{log}\eta_P$,
+    $\operatorname{log}\alpha_\mu$, $\operatorname{log}\alpha_\sigma$, batch size $B$, horizon $n$, action samples $N$. 
+    \State Initialize critic optimizer $\operatorname{Adam}_Q$, policy optimizer $\operatorname{Adam}_\pi$, dual optimizer $\operatorname{Adam}_{\mathrm{dual}}$.
+    \State Initialize environment and obtain initial state $s_0$. \State Begin tracking environment interaction step $k$, learner/gradient-update step $l$.
+\EndInput
+\For{$k = 0,\ \text{max\_interactions}$}
+    \State Stochastically sample action $a_k \sim \pi_\theta(\cdot \mid s_k)$
+    \State Execute $a_k$, observe reward $r_{k+1}$ and next state $s_{k+1}$
+    \State Store transition $(s_k, a_k, r_{k+1}, s_{k+1}, d_{k+1})$ in $\mathcal{D}$. 
+\Statex \textbf{Forward Pass}
+\Statex \hspace{1em}\textbf{a. Critic estimation}
+    \If{$k \geq k_{\text{learn}}$}
+        \If{$\ell \bmod T_\pi = 0$}: Synchronize target policy parameters:
+        $\theta' \gets \theta$  
+        \EndIf
+        \If{$\ell \bmod T_Z = 0$}: Synchronize target critic parameters:
+       $\bar{w} \gets w $   
+        \EndIf
+        \State Sample a batch
+$\{(s_t,a_t,r_{t:t+n},d_{t:t+n},s_{t+n})\}_{b=1}^{B}$
+from $\mathcal{D}$
+        \textcolor{gray}{\State Compute $o_{t} = f_\phi (s_t)$ and $o_{t+1} = f_{\phi'}(s_{t+1})$.
+        \State Pass $o_{t+1}$ to get online and target policy distributions $\pi_\theta (\cdot \mid s_{t+1})$ and $\pi_{\theta'} (\cdot \mid s_{t+1})$}
+
+        \State Sample $N$ next actions from the target policy and clip:
+        \Statex \[
+        a^{m}_{t+n} \sim \pi_{\theta'} (\cdot \mid s_{t+n}), \qquad m = 1, \dots, N \quad \rightarrow \quad a^{m}_{t+n} = \text{clip}(a_{\text{high}},a_{\text{high}})
+        \]
+        \State Evaluate each $(s_{t+n}, a_{t+n})$ with the target critic to obtain a distribution for every sampled action:
+        \Statex \[
+        Z_{w'}^{(m)} (s_{t+n}, a_{t+n}^{(m)})
+        \]
+        \State where each atom $j$ in each distribution has a logit $ l_{b,j}^{(m)} = \operatorname{logit}_j(Z_{w'} (s_{t+n}, a_{t+n}^{(m)}))$
+        \State \textcolor{red}{Let each target critic $\in E$ predict a distribution for each action. Then find the expected value for each action distribution, and choose the whole categorical distribution from the target critic with the smallest expected value at each action}
+        \[
+        Q_e(s_{t+n},a_{t+n}) = \mathbb{E}[Z_{w',e}(s_{t+n},a_{t+n})] \quad e = \arg\min_{e \in E}Q_e(s_{t+n},a_{t+n})
+        \]
+        \State Normalize logits across all atoms of each distribution and convert into log probabilities, then compute the average logits across $N$ sampled actions for the same state $b$ and atom $j$:
+        \Statex \[ \operatorname{log}p_{b,j}^{(m)} = \operatorname{log-softmax}_j(l_{b,j}^{(m)})=\operatorname{log}(\frac{e^{l_{b,j}^{(m)}}}{\sum_i e^{l_{b,i}^{(m)}}})\]
+        \State \[
+         \bar l_{b,j} = \operatorname{log-sum-exp}(p_{b,j}^{(m)}) = \operatorname{log} ( \sum_{m=1}^N e^{p_{b,j}^{(m)}})
+        \]
+        \State Now, reconstruct an overall target critic distribution using the averaged logits $\bar l_{b,j}$ and the fixed atom values:
+        \[
+        Z_{w'}(s_{t+n}, a_{t+n})
+        \]
+        \State Obtain online critic distribution by passing $(s_t, a_t)$ through the online critic:
+        \[
+        Z_w(s_t,a_{t})
+        \]
+        \State First use the bellman to compute a bellman-shifted $\mathcal{T}Z_{w'}(s_t, a_t)$ using $Z_{w'}(s_{t+n}, a_{t+n})$, then project the shifted distribution back onto the fixed atoms $\mathcal{T}Z_{w'}(s_{t+n}, a_{t+n}) \rightarrow \prod_c \mathcal{T} Z_{w'}(s_{t+n}, a_{t+n}) = Z_{w'}(s_t, a_t)$
+        \State Compute critic loss and average across the batch
+        \[
+        L_Q = ...
+        \]
+        \[
+        \bar L_Q = \frac{1}{B}\sum_{b=1}^B L_{Q,b}
+        \]
+    \EndIf
+    \EndFor
+    \end{algorithmic}
+    \end{algorithm}

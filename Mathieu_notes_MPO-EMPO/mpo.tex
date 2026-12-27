@@ -1,0 +1,205 @@
+
+
+Maximum Aposteriori Policy Optimization (MPO)  is a policy optimization algorithm that provides an alternative formulation of maximization of discounted return in RL.
+Current algorithms such as SAC~\cite{SAC}, TD3~\cite{TD3} or DDPG~\cite{DDPG}, PPO~\cite{PPO} approach the RL problem, as defined by~\cite{Intro2RL}, find a\textit{policy} $\pi$ that yields maximal expected discounted return
+\begin{align}
+    \pi^* & = \arg \max_{\pi} \mathbb{E}_{\pi}\!\left[G_t| s_t=s, a_t=a\right] \\
+          & = \arg \max_{\pi} \mathbb{E}_{\pi}\!\left[\sum_{k=0}^{\infty} \gamma^k R_{t+k+1} | s_t=s, a_t=a\right]\quad,\ \gamma \in [0;1)
+\end{align}
+These methods as the question \textit{What action maximizes the discounted return}? MPO takes a different perspective and asks: \textit{Given we have succeeded, what action was the most likely to be chosen}? This reframes the optimization problem as an \textit{inference} problem, well suited for \textit{Expectation-Maximization (EM)} algorithms.
+
+A finite-horizon undiscounted reward formulation can be cast as inference problem by constructing a suitable probabilistic model via a likelihood function $p(O=1 \mid \tau) \propto \exp \left(\sum_t r_t / \alpha\right)$, where $\alpha$ is a temperature parameter. Intuitively, $O$ can be interpreted as the event of obtaining maximum reward by choosing an action; or the event of succeeding at the RL task (Toussaint, 2009; Neumann, 2011). With this definition we can define the following lower bound on the likelihood of optimality for the policy $\pi$ :
+
+\begin{equation}\label{eq:main_eq}
+\begin{aligned}
+\log p_\pi(O=1) & =\log \int p_\pi(\tau) p(O=1 \mid \tau) d \tau \geq \int q(\tau)\left[\log p(O=1 \mid \tau)+\log \frac{p_\pi(\tau)}{q(\tau)}\right] d \tau \\
+& =\mathbb{E}_q\left[\sum_t r_t / \alpha\right]-\operatorname{KL}\left(q(\tau) \| p_\pi(\tau)\right)=\mathcal{J}(q, \pi)
+\end{aligned}
+\end{equation}
+where $p_\pi$ is the trajectory distribution induced by policy $\pi(a\mids)$ as described in section 2.2 and $q(\tau)$ is an auxiliary distribution over trajectories that will discussed in more detail below. The lower bound $\mathcal{J}$ is the evidence lower bound (ELBO) which plays an important role in the probabilistic modeling literature. It is worth already noting here that optimizing Equation~\eqref{eq:main_eq} with respect to $q$ can be seen as a KL regularized RL problem.
+
+
+Next, we show how this different perspective can be cast into an inference problem.
+
+
+\sorina{Serena: Here's where you can add the explanation on how eq. (1) and (2) in the main paper MPO paper translates the formulation of maximizing the discounted return. During the call, Abbas said there's an equivalence that can be shown. I've attempted it below, please check.}
+
+\begin{proposition}
+A finite-horizon undiscounted reward formulation can be cast as inference problem by constructing
+a suitable probabilistic model via a likelihood function 
+$$
+p(O=1 \mid \tau) \propto \exp \left(\sum_t r_t / \alpha\right),
+$$
+with $\alpha$ a temperature parameter, $O$ as the event of obtaining maximum reward
+by choosing an action and $\tau $ as a Markov sequence $
+\tau_\pi=\left\{\left(s_0, a_0\right) \ldots\left(s_T, a_T\right)\right\}
+$.
+\end{proposition}
+\begin{proof}
+For a policy $\pi$
+\begin{equation}\label{eq:p_O_equal_1}
+\begin{aligned}
+\log p_\pi(O=1) &=\log \int p_\pi(\tau) p(O=1 \mid \tau) d \tau \\
+& \approx \log \mathbb{E}_{\tau\sim p_\pi} \left[ \exp \sum_t \frac{r_t}{\alpha}\right] \qquad \text{(from definition in the main MPO paper)}
+\end{aligned}
+\end{equation}
+Using the Taylor expansion of $e^x=\sum_{k=0}^{\infty} \frac{x^k}{k!}$ and using only the first-order expansion,~\eqref{eq:p_O_equal_1} becomes
+\begin{equation}\label{eq:p_O_equal_1_with_log}
+\begin{aligned}
+\log p_\pi(O=1) & \approx \log \mathbb{E}_{\tau\sim p_\pi} \left[ 1 + \frac{r_t}{\alpha} \right] = \log \left(1 + \frac{1}{\alpha} \mathbb{E}_{\tau\sim p_\pi} \left( r_t\right)  \right)
+\end{aligned}
+\end{equation}
+Using the approximation $\log (1+x) \approx x$, and assuming a large temperature $\alpha$, we see that~\eqref{eq:p_O_equal_1_with_log} is equivalent to the RL problem of maximizing undiscounted reward.
+\end{proof}
+
+\begin{proposition}
+Pr    
+\end{proposition}
+\begin{proof}
+    A discount $\gamma$ can be incorporated by modifying the transition dynamics, such that any action produces a transition into an absorbing state with probability $1 - \gamma$, and all standard transition probabilities are multiplied by $\gamma$. \\
+If initial dynamics are given by $p(s_{t+1} \mid s_t, a_t)$, adding a discount factor is equivalent to undiscounted value fitting under the modified dynamics $\bar p(s_{t+1} \mid s_t, a_t) =\gamma p(s_{t+1} \mid s_t, a_t)$, where there's an additional transition with probability $1 - \gamma$, regardless of action, into an absorbing state $s_{abs}$ with reward zero. This changes the transition dynamics to be the following:
+\[
+\tilde p(s_{t+1} \mid s_t, a_t) = \gamma p(s_{t+1} \mid s_t, a_t),
+\]
+\[\tilde p(s_{abs} \mid s_t, a_t) = 1 - \gamma\]
+Control as inference defines per timestep optimality likelihood as 
+\[
+p(O_t =1 \mid s_t, a_t) \propto \exp (\frac{r_t}{\alpha})
+\]
+While for the absorbing state:
+\[
+p(O_t=1 \mid s_{abs}, a_t) = 1
+\]
+Since the trajectory ends when the absorbing state is reached, the trajectory occurs for a certain length:
+\[(s_0, s_1, .. s_{n-1}), \text{ and } s_n = s_{abs}\]
+Therefore, an infinite horizon discounted formulation can be reformulated into a finite horizon, undiscounted formulation that ends at time N, where the state after N is the absorbing state.
+\end{proof}
+MPO splits the search for the optimal policy into three steps,
+executed iteratively.
+
+\subsubsection{Critic update with critic target (1-Step TD)} 
+
+We start by estimating the action-value function (the critic) via temporal-difference learning.
+This uses two function approximators, $Q_\phi$ and $Q_{\phi'}$, parameterized by $\phi$ and a slowly-tracking target $\phi'$, similar to~\cite{dqn}.
+At each update, we sample a batch of transitions from a replay buffer $\mathcal{D} := \{(s_t, a_t, r_t, s_{t+1})\}_{t=0}^N$ that stores the agent's past experience. For each sample, we estimate the expected discounted return via the target network at the next state $s_{t+1}$, bootstrapping with an action drawn from the target policy $\pi_{\theta}$
+\begin{equation}\label{eq:TD}
+    y = r_t + \gamma \, Q_{\phi'}(s_{t+1}, a'),
+    \qquad a' \sim \pi_{\theta}(\cdot \mid s_{t+1}).
+\end{equation}
+
+The critic is then updated by minimizing the mean-squared TD error,
+
+\begin{equation}\label{eq:Q_update}
+    \mathcal{L}_Q(\phi) = \mathbb{E}_{(s,a,r,s') \sim \mathcal{D}}
+        \!\left[\bigl(Q_\phi(s, a) - y\bigr)^2\right],
+\end{equation}
+
+and the target parameters $\phi'$ are updated via Polyak averaging,
+\begin{equation}\label{eq:polyak}
+    \phi' \leftarrow \tau\, \phi' + (1-\tau)\, \phi,
+\end{equation}
+with $\tau \in (0,1)$.
+
+\sorina{I am slightly confused what the target policy means here in the context of MPO (to clarify). The paper mentions $q$ as a policy, $\pi$ and then some behaviour in retrace, which is just the policy sampled from the replay buffer. }
+\mathieu{The target is in the sense of off-policy value function updates - not MPO specific. The $q$ here refers to a policy built by sampling the behavior policy and observing the updated Q values and reweighting the behavior policy to higher value state actions. its described in detail in the policy update. I can make a small paragraph the explains the strategy before we get into the actual procedure.}
+\sorina{Note that the original MPO paper proposes to use Retrace, presented in~\Cref{sec:retrace}}.
+
+After this step the algorithm assumes our critic estimate is good, that is it produces expected discounted returns close to the ground truth signal, even though this may only be the case after many update cycles.
+Nevertheless, we now have a better reading on how ``good'' a state-action pair is. We use this improved metric to improve the policy: we want to make actions that yield higher expected discounted return more likely given the state. Typically this step is pretty straight forward: sample a batch of states, apply the policy $\pi_{\theta}$ and evaluate the value of the state-action pairs via the updated $Q_{\phi}$ function approximator. Since $\pi(a | s)$ gives the probability of taking action $a$ given a state $s$, and we want to maximize the likelihood of using an action that yields a high expected return. This can be accomplished via a maximum likelihood estimate which performs gradient ascent on these values to move the policy towards higher yielding values. \textbf{Note}, when implementing, performing gradient ascent is equivalent to gradient descent on the opposite term:
+\begin{equation}
+    \mathcal{L}_{\pi}(\theta) = \mathbb{E}_{(s,a,r,s') \sim \mathcal{D}}
+        \!\left[-Q_\phi(s, \pi_{\theta}(s))\right],
+\end{equation}
+And the target policy $\pi_{\theta}$ is updated following the same Polyak averaging mentioned above in Equation \ref{eq:polyak}.
+\sorina{Mathieu, I think Eq. (8) is not correct, I believe, do you mind correcting it?}
+\mathieu{Correct, its corrected to the regular policy update, i think its interesting to have the regular equations somewhere so the reader can contrast with how MPO policy update is performed}
+
+\subsubsection{Policy Update (Improvement)}
+MPO breaks down the policy update into two parts.
+
+\paragraph{E-step.}
+\sorina{In the E-step of iteration $i$, we perform a partial maximization of }
+Given the current critic $Q_\phi$, the E-step constructs an \textit{improved} non-parametric policy $q(a \mid s)$ that shifts probability mass onto high-value actions while remaining close to the current target policy $\pi_{\theta}$. Concretely, for each state in the batch we sample $n$ actions from $\pi_{\theta}(\cdot|s) \; , \; s\in\mathcal{B}$ and evaluate them under $Q_\phi$; actions with higher $Q$-values are then upweighted, while a proximity constraint to $\pi_{\theta}$ prevents the reweighting from being too aggressive. We refer to $q$ as \textit{non-parametric} because it is never represented as a separate model, it exists only as a set of reweighted samples drawn from $\pi_{\theta}$.
+Formally, we solve:
+\begin{align}
+    &\max_{q} \; \mathbb{E}_{s \sim \mathcal{D}}\!\left[
+        \mathbb{E}_{a \sim q(\cdot \mid s)}\!\left[Q_\phi(s, a)\right]
+    \right] \\
+    &\text{s.t.} \; \mathbb{E}_{s \sim \mathcal{D}}\!\left[
+        \mathrm{KL}\!\left(q(\cdot \mid s) \,\|\, \pi_{\theta}(\cdot \mid s)\right)
+    \right] \leq \epsilon_E,
+\end{align}
+where $\epsilon_E > 0$ bounds how far $q$ may deviate from $\pi_{\theta}$. This KL-constrained optimization admits a closed-form solution~\cite{MPO}:
+\begin{equation}
+    q(a \mid s) \propto \pi_{\theta}(a \mid s)
+        \exp\!\left(\frac{Q_\phi(s, a)}{\eta^*}\right),
+\end{equation}
+where the temperature $\eta^*$ is found by minimizing the convex dual,
+\begin{equation}
+    \eta^* = \arg \min_{\eta > 0} \;
+        \eta\, \epsilon_E + \eta\, \mathbb{E}_{s \sim \mathcal{D}}
+        \!\left[
+            \log \mathbb{E}_{a \sim \pi_{\theta}(\cdot \mid s)}
+            \!\left[\exp\!\left(\frac{Q_\phi(s, a)}{\eta}\right)\right]
+        \right].
+\end{equation}
+In practice, $\eta$ is updated by a few gradient steps on this objective per E-step, with $\pi_{\theta}$ serving as a proposal distribution to sample the actions evaluated by the critic.
+
+\paragraph{M-step.}
+The E-step has produced an improved policy $q(a\mid s)$, but only as a weighted set of action samples, we still need a parametric policy that can be evaluated at arbitrary states and deployed in the environment. The M-step performs this projection by fitting $\pi_\theta$ to the weighted samples via maximum likelihood: each sampled action $a_i \sim \pi_{\theta}(\cdot \mid s)$ from the E-step contributes a weight $w_i \propto \exp(Q_\phi(s, a_i)/\eta^*)$, and we update $\theta$ to maximize the weighted log-likelihood of those actions under $\pi_\theta$. As in the E-step, a proximity constraint prevents the new policy from drifting too far from $\pi_{\theta}$
+in a single update. Formally, we solve:
+\begin{align}
+    &\min_{\theta} \; -\, \mathbb{E}_{s \sim \mathcal{D}}\!\left[
+        \mathbb{E}_{a \sim q(\cdot \mid s)}\!\left[\log \pi_\theta(a \mid s)\right]
+    \right] \\
+    &\text{s.t.} \; \mathbb{E}_{s \sim \mathcal{D}}\!\left[
+        \mathrm{KL}\!\left(\pi_{\theta}(\cdot \mid s) \,\|\, \pi_\theta(\cdot \mid s)\right)
+    \right] \leq \epsilon_M.
+\end{align}
+For Gaussian policies, it is standard to \textit{decouple} this single KL constraint into separate bounds on the mean and covariance shifts~\cite{MPO}, $(\epsilon_\mu, \epsilon_\Sigma)$. The two parameter groups have very different sensitivities: a small mean shift typically contributes far more to the KL than a comparable covariance shift, so a single constraint parameter$\epsilon_M$ either over-constrains the mean or under-constrains the covariance. Decoupling them allows for independent control:
+\begin{equation}
+    \mathbb{E}_{s \sim \mathcal{D}}\!\left[
+        \mathrm{KL}_\mu\!\left(\pi_{\theta} \,\|\, \pi_\theta\right)
+    \right] \leq \epsilon_\mu,
+    \qquad
+    \mathbb{E}_{s \sim \mathcal{D}}\!\left[
+        \mathrm{KL}_\Sigma\!\left(\pi_{\theta} \,\|\, \pi_\theta\right)
+    \right] \leq \epsilon_\Sigma,
+\end{equation}
+where $\mathrm{KL}_\mu$ holds the covariance fixed at $\Sigma_{\theta}$ and varies only the mean (resp. $\mathrm{KL}_\Sigma$ holds the mean fixed and varies only the covariance). The full constrained objective is then solved with a Lagrangian formulation,
+\begin{equation}
+    \mathcal{L}_\pi(\theta) = -\, \mathbb{E}_{s,\, a \sim q}\!\left[
+        \log \pi_\theta(a \mid s)\right]
+    + \alpha_\mu \bigl(\mathrm{KL}_\mu - \epsilon_\mu\bigr)
+    + \alpha_\Sigma \bigl(\mathrm{KL}_\Sigma - \epsilon_\Sigma\bigr),
+\end{equation}
+with multipliers $\alpha_\mu, \alpha_\Sigma$ updated alongside $\theta$ to enforce the KL bounds. In practice, the multipliers can either be solved through their own dual optimization, analogous to the E-step temperature $\eta^*$, or set to the clamped KL residuals $\alpha_\bullet = \max(0,\, \mathrm{KL}_\bullet - \epsilon_\bullet)$, a common heuristic that yields similar performance at lower compute cost.
+
+\subsubsection{Retrace Algorithm for a better Q function}\label{sec:retrace}
+As MPO follows an off-policy learning scheme, the importance sampling (IS) strategy is adopted. 
+IS is described in~\cite{Intro2RL} as a correction term for taking actions sampled from the behavior policy $\pi_{\theta}$ when estimating the target action-value $Q_{\phi'}$ over the trajectory $\tau$. The correction term is only needed if we are estimating is the n-step temporal difference (TD) for $n \geq 2$.
+Recall the 1-step Q-learning scheme in~\eqref{eq:Q_update}
+\begin{equation}\label{eq:1-step q_learn}
+    Q_{\phi'}(s,a) =r + \gamma Q_{\phi'}(s', a') \quad, \quad a'\sim \pi'(\cdot \mid s')
+\end{equation}
+Expanding to n-step, we obtain:
+\begin{align}\label{eq:n-step q_learn}
+    \tau: &= \{(s_i, a_i, r_{i+1}, s_{i+1})\}_{i=t} ^{n}, \quad a_i \sim \pi(s_i)\\
+    Q_{\phi'}(s_t,a_t) & = r_{t+1} + \gamma r_{t+2} + \gamma^{2} r_{t+3} + \cdots + \gamma^{n-1} r_{t+n} + Q_{\phi'}(s_{t+n+1}, a_{t+n+1}) , \quad a_{t+n+1}\sim \pi'(s')
+\end{align}
+These equations show explicitly the mixing of behavior and target policies. As the estimation we are trying to get is for the estimated discounted return under the target policy, we need to re-weight how likely the behavior policy transitions are when using the target policy. Without this corrections the estimate drifts towards $Q_{\phi}$ rather than the wanted $Q_{\phi'}$. The general off policy discounted return correction is:
+\begin{align}
+    Q_{\phi'}(s,a) & \leftarrow Q_{\phi'}(s,a) + \mathbb{E}_{\pi_{\theta}}\left\{ \sum_{t\geq 0} \gamma^t \left(\prod_{k=1}^{t} c_k\right) \delta_t \right\} \\
+    \delta_t & = r_t + \gamma \mathbb{E}_{\pi_{\theta}}\left\{ Q_{\phi'}(s_{t+1},\cdot)\right\} - Q_{\phi'}(s_t,a_t)
+\end{align}
+The differences lie in the way we handle computing the trace coefficient $c_k$:
+\begin{itemize}
+    \item Pre-decision~\cite{Intro2RL}: $c_k = \frac{\pi_{\theta}(a_k|s_k)}{\pi_{\theta}(a_k|s_k)}$ Produces unbiased estimate, but variance can explode due to product. Dangerous for long trajectory horizon ($n$).
+    \item Tree backup (TB($\lambda$))~\cite{Intro2RL}: $c_k = \lambda\cdot\pi_{\theta}(a_k|s_k)$. No behavior policy needed but cuts the trace very hard when behavior policy is close to target.
+    \item Retrace($\lambda$)~\cite{retrace}: $c_k = \lambda\cdot\min(\frac{\pi_{\theta}(a_k|s_k)}{\pi_{\theta}(a_k|s_k)}, 1)$ engineering compromise, clip variance bounds which renders it safe for any behavior policy and efficient when close to on-policy ($\pi_{\theta}\simeq\pi_{\theta}$).\sorina{MPO uses this.}
+\end{itemize}
+As in the original paper~\cite{MPO}, we inform the reader to the IS choice via an superscript on the function approximator. In our case, we follow the paper and use Retrace($\lambda$):
+\begin{equation}
+    Q \leftarrow Q^{ret}
+\end{equation}
+Along this work, we drop the superscript, but the reader is expected to now know that if the temporal difference horizon $n$ is larger than $1$, importance sampling via the retrace algorithm is applied with $\lambda = 1$.

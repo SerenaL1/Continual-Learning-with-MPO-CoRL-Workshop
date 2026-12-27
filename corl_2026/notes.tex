@@ -1,0 +1,35 @@
+
+
+Question: what components in MPO/SAC help with continual learning?
+
+
+Evidence that MPO has something special compared to SAC 
+
+- there is evidence (simulation, Open Ant, Swimmer), but we can make it stronger.
+- we also wanted to have hardware evidence: 
+- under the assumption that we don't do domain randomization.
+
+----------------------------------
+
+Before any actual simulation experiments:
+TODO: verify that ACME Tensorflow matches ACME JAX matches our PyTorch.
+
+Implementation changes:
+- initialization
+- limiting Q (clipping of Q) -> actions that go into the Q function get clipped
+- LayerNorm
+
+
+Algorithm changes (on MPO):
+- (M-step part) change Fisher information with L2 information (KL in the M-step) <- algorithm sensitive to prior + choice of prior is useful for continual learning property.
+- (E-step part): parametric q and non-parametric q
+- Retrace vs. TD(n) vs. TD(0) [Rainbow showed TD(n) has the biggest influence]
+- Action penalization: wheather to use a KL constraint to penalize actions via the MO-MPO algorithm.
+- Solve q using a convex optimizer all the way to the end (optional)
+
+Extra parameter:
+- where do you stop training in sim
+
+
+Conclusions:
+- pick an MPO from Acme in Sim1 and change methods.

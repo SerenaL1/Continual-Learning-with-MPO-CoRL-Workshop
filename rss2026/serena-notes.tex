@@ -1,0 +1,297 @@
+
+\documentclass[conference]{IEEEtran}
+
+\usepackage{times}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{bm}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlist[itemize]{noitemsep,topsep=2pt}
+
+\newcommand{\vect}[1]{\bm{#1}}
+\newcommand{\vtheta}{\vect{\theta}}
+\newcommand{\vphi}{\vect{\phi}}
+
+\begin{document}
+
+\title{Research Notes}
+\author{}
+\maketitle
+
+% ==========================================
+% TOPIC 1
+% ==========================================
+
+\section{Topic 1}
+
+\subsection{Hypothesis}
+
+Insert hypothesis here.
+
+\subsection{Notes}
+
+\begin{itemize}
+    \item Note 1
+    \item Note 2
+    \item Note 3
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\columnwidth]{rss2026/serena-notes-pic/ant-sim2-bufferonly-weightsonly.png}
+    \caption{Figure description.}
+    \label{fig:figure1}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\columnwidth]{rss2026/serena-notes-pic/transitions-for-loadall-bufferonly.png}
+    \caption{Figure description.}
+    \label{fig:figure2}
+\end{figure}
+
+\subsection{Observations}
+
+\begin{itemize}
+    \item Observation 1
+    \item Observation 2
+\end{itemize}
+
+
+% ==========================================
+% TOPIC 2
+% ==========================================
+
+\section{Topic 2}
+
+\subsection{Hypothesis}
+
+Insert hypothesis here.
+
+\subsection{Notes}
+
+\begin{itemize}
+    \item Note 1
+    \item Note 2
+    \item Note 3
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/figure2.png}
+    \caption{Figure description.}
+    \label{fig:figure2}
+\end{figure}
+
+\subsection{Observations}
+
+\begin{itemize}
+    \item Observation 1
+    \item Observation 2
+\end{itemize}
+
+
+% ==========================================
+% TOPIC 3
+% ==========================================
+
+\section{Topic 3}
+
+\subsection{Hypothesis}
+
+Insert hypothesis here.
+
+\subsection{Notes}
+
+\begin{itemize}
+    \item Note 1
+    \item Note 2
+    \item Note 3
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/figure3.png}
+    \caption{Figure description.}
+    \label{fig:figure3}
+\end{figure}
+
+\subsection{Observations}
+
+\begin{itemize}
+    \item Observation 1
+    \item Observation 2
+\end{itemize}
+
+
+% ==========================================
+% TOPIC 4
+% ==========================================
+
+\section{Topic 4}
+
+\subsection{Hypothesis}
+
+Insert hypothesis here.
+
+\subsection{Notes}
+
+\begin{itemize}
+    \item Note 1
+    \item Note 2
+    \item Note 3
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/figure4.png}
+    \caption{Figure description.}
+    \label{fig:figure4}
+\end{figure}
+
+\subsection{Observations}
+
+\begin{itemize}
+    \item Observation 1
+    \item Observation 2
+\end{itemize}
+
+
+% ==========================================
+% TOPIC 5
+% ==========================================
+
+\section{Topic 5}
+
+\subsection{Hypothesis}
+
+Insert hypothesis here.
+
+\subsection{Notes}
+
+\begin{itemize}
+    \item Note 1
+    \item Note 2
+    \item Note 3
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/figure5.png}
+    \caption{Figure description.}
+    \label{fig:figure5}
+\end{figure}
+
+\subsection{Observations}
+
+\begin{itemize}
+    \item Observation 1
+    \item Observation 2
+\end{itemize}
+
+
+% ==========================================
+% TOPIC 6
+% ==========================================
+
+\section{Topic 6}
+
+\subsection{Hypothesis}
+
+Insert hypothesis here.
+
+\subsection{Notes}
+
+\begin{itemize}
+    \item Note 1
+    \item Note 2
+    \item Note 3
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/figure6.png}
+    \caption{Figure description.}
+    \label{fig:figure6}
+\end{figure}
+
+\subsection{Observations}
+
+\begin{itemize}
+    \item Observation 1
+    \item Observation 2
+\end{itemize}
+
+
+% ==========================================
+% TOPIC 7
+% ==========================================
+
+\section{Topic 7}
+
+\subsection{Hypothesis}
+
+Insert hypothesis here.
+
+\subsection{Notes}
+
+\begin{itemize}
+    \item Note 1
+    \item Note 2
+    \item Note 3
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/figure7.png}
+    \caption{Figure description.}
+    \label{fig:figure7}
+\end{figure}
+
+\subsection{Observations}
+
+\begin{itemize}
+    \item Observation 1
+    \item Observation 2
+\end{itemize}
+
+
+% ==========================================
+% TOPIC 8
+% ==========================================
+
+\section{Topic 8}
+
+\subsection{Hypothesis}
+
+On Rccar Environment, what causes Q value collapse: It is not because the lack of sim2 (warmup) data when first transferred to sim2. Rather, it's the scarcity / lack of data upon sim1 to sim2 transfer, since Sim 1 experience replay buffer was cleared. 
+
+\subsection{How it is tested / discovered}
+
+\begin{itemize}
+    \item Training in sim2
+    \item Note 2
+    \item Note 3
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/figure8.png}
+    \caption{Figure description.}
+    \label{fig:figure8}
+\end{figure}
+
+\subsection{Observations}
+
+\begin{itemize}
+    \item Observation 1
+    \item Observation 2
+\end{itemize}
+
+\end{document}

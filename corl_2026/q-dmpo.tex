@@ -1,0 +1,53 @@
+\documentclass{article}
+\usepackage{amsmath, amssymb}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{xcolor}
+
+% grey comment style, like the QR-DQN figure
+\newcommand{\LComment}[1]{\State \textcolor{gray}{\texttt{//} #1}}
+\algrenewcommand\algorithmicrequire{\textbf{Require:}}
+
+\begin{document}
+
+\begin{algorithm}[t]
+\caption{MPO with Quantile-Regression Critic}
+\label{alg:qr-mpo}
+\begin{algorithmic}[1]
+\Require $K, \kappa, N, M \le N, n, \epsilon, \epsilon_\mu, \epsilon_\Sigma, \epsilon_{\text{pen}}, \text{SPI}$
+\State Initialize critic $Z(s,a; \phi_i) \in \mathbb{R}^K$, policy $\pi(a|s,\boldsymbol{\theta})$, duals $\eta, \eta_{\text{pen}}, \alpha_\mu, \alpha_\Sigma \in \mathbb{R}^D$
+\State Targets $\phi' \gets \phi$, $\boldsymbol{\theta}' \gets \boldsymbol{\theta}$; \quad $\hat{\tau}_i = \frac{2i-1}{2K}$, $i = 1, \dots, K$
+\For{each environment step}
+    \State $a \sim \pi(\cdot|s,\boldsymbol{\theta})$; step env; add $(s, a, r, s', d)$ to replay $\mathcal{B}$
+    \State $\text{budget} \gets \text{budget} + \text{SPI} \cdot (\#\text{new transitions}) / |\text{batch}|$
+    \For{$\lfloor \text{budget} \rfloor$ updates}
+        \State every $T$ updates: $\boldsymbol{\theta}' \gets \boldsymbol{\theta}$, $\phi' \gets \phi$
+        \State sample mini-batch $\{(s_t, a_t, R^{(n)}, \gamma_n, s')\}$ from $\mathcal{B}$ \Comment{TD (n)}
+        \State sample $a'_1, \dots, a'_N \sim \pi(\cdot|s'; \boldsymbol{\theta}')$ for each $s'$
+        \LComment{Distributional Bellman target ($\pi_{\boldsymbol{\theta}'}$ samples replace $\arg\max$)}
+        \State $\mathcal{T}\theta_j^m \gets R^{(n)} + \gamma_n\, \theta_{\phi',j}(s', a'_m), \quad m = 1, \dots, M, \ \forall j$
+        \LComment{Quantile regression loss}
+        \State $L(\phi) = \frac{1}{M} \sum_{m=1}^{M} \sum_{i=1}^{K} \mathbb{E}_j \big[ \rho^\kappa_{\hat{\tau}_i}\big(\mathcal{T}\theta_j^m - z_i(s,a;\phi)\big) \big]$
+        \LComment{E-step: $Q$ is the mean of the target quantiles}
+        \State $Q(s', a'_k) = \frac{1}{K} \sum_{j} z_{j}(s', a'_k;\phi'), \quad k = 1, \dots, N$
+        \State $ c_k = -\lVert a'_k - \mathrm{clip}(a'_k) \rVert$
+        \State $w_k = \mathrm{softmax}_k\big(Q(s',a'_k)/\eta\big) + \mathrm{softmax}_k\big(c_k/\eta_{\text{pen}}\big)$
+        \State $g(\eta) = \eta\epsilon + \eta\, \mathbb{E}_{s'}\big[\log \frac{1}{N}\sum_k \exp\big(Q(s', a'_k)/\eta\big)\big]$ \Comment{same for $\eta_{\text{pen}}$}
+        \LComment{M-step: decoupled mean / covariance}
+        \State $L_\pi(\boldsymbol{\theta}) = -\mathbb{E}_{s'} \sum_k w_k \big[\log \pi_{\mu_{\boldsymbol{\theta}}, \Sigma_{\boldsymbol{\theta}'}}(a'_k|s') + \log \pi_{\mu_{\boldsymbol{\theta}'}, \Sigma_{\boldsymbol{\theta}}}(a'_k|s')\big]$
+        \State $L(\boldsymbol{\theta}, \alpha) = L_\pi + \sum_d \big[\alpha_{\mu,d}\,\mathrm{KL}_{\mu,d} + \alpha_{\Sigma,d}\,\mathrm{KL}_{\Sigma,d}\big] + \sum_d \big[\alpha_{\mu,d}(\epsilon_\mu - \mathrm{KL}_{\mu,d}) + \alpha_{\Sigma,d}(\epsilon_\Sigma - \mathrm{KL}_{\Sigma,d})\big]$
+        \State gradient step on $\phi, \boldsymbol{\theta}, \eta, \eta_{\text{pen}}, \alpha_\mu, \alpha_\Sigma$
+    \EndFor
+\EndFor
+\end{algorithmic}
+\vspace{2pt}
+\footnotesize
+$\rho^\kappa_\tau(u) = |\tau - \mathbb{1}\{u<0\}|\, H_\kappa(u)$, \ $H_\kappa(u) = \tfrac{1}{2}u^2$ if $|u| \le \kappa$, else $\kappa(|u| - \tfrac{1}{2}\kappa)$. \\
+$\mathrm{KL}_\mu = \mathrm{KL}\big(\pi_{\boldsymbol{\theta}'} \,\|\, \mathcal{N}(\mu_{\boldsymbol{\theta}}, \Sigma_{\boldsymbol{\theta}'})\big)$, \
+$\mathrm{KL}_\Sigma = \mathrm{KL}\big(\pi_{\boldsymbol{\theta}'} \,\|\, \mathcal{N}(\mu_{\boldsymbol{\theta}'}, \Sigma_{\boldsymbol{\theta}})\big)$, per action dim $d$, averaged over states.
+\end{algorithm}
+
+
+
+
+\end{document}

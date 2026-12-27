@@ -1,0 +1,89 @@
+\documentclass{article}
+\usepackage{graphicx} % Required for inserting images
+
+\title{Continual Learning with Maximum a Posteriori Policy Optimization}
+\author{Linc team}
+\date{June 2026}
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+% Inline comments and edits, which can be hidden with a single master switch
+\include{harwiltzannotations}
+
+\newcommand{\sorina}[1]{\textcolor{teal}{\textbf{[Sorina: #1]}}}
+\newcommand{\jp}[1]{\textcolor{green!60!black}{\textbf{[JP: #1]}}}
+
+\begin{document}
+
+\maketitle
+
+\section{Introduction}
+
+1. Motivate continual learning and its importance for space exploration.
+
+\subsection*{Contributions}
+
+1. Is MPO suitable for continual learning? What modifications do we need to make?
+
+
+\section{Related Work}
+
+
+\section{Methods}
+
+\subsection{Problem Formulation}
+
+
+
+\subsection{Preliminaries}
+\harleycomment{Just a heads' up -- there is a more modern ``interpretation'' of RL as inference out there; it is not as widely adopted, but it makes some strong arguments: \url{https://arxiv.org/abs/2311.13294}. Probably worth a reference / quick discussion.}
+A finite-horizon undiscounted reward formulation can be cast as inference problem by constructing a suitable probabilistic model via a likelihood function $p(O=1 \mid \tau) \propto \exp \left(\sum_t r_t / \alpha\right)$, where $\alpha$ is a temperature parameter. Intuitively, $O$ can be interpreted as the event of obtaining maximum reward by choosing an action; or the event of succeeding at the RL task (Toussaint, 2009; Neumann, 2011). With this definition we can define the following lower bound on the likelihood of optimality for the policy $\pi$ :
+$$
+\begin{aligned}
+\log p_\pi(O=1) & =\log \int p_\pi(\tau) p(O=1 \mid \tau) d \tau \geq \int q(\tau)\left[\log p(O=1 \mid \tau)+\log \frac{p_\pi(\tau)}{q(\tau)}\right] d \tau \\
+& =\mathbb{E}_q\left[\sum_t r_t / \alpha\right]-\operatorname{KL}\left(q(\tau) \| p_\pi(\tau)\right)=\mathcal{J}(q, \pi)
+\end{aligned}
+$$
+where $p_\pi$ is the trajectory distribution induced by policy $\pi(a \mid s)$ as described in section 2.2 and $q(\tau)$ is an auxiliary distribution over trajectories that will discussed in more detail below. The lower bound $\mathcal{J}$ is the evidence lower bound (ELBO) which plays an important role in the probabilistic modeling literature. It is worth already noting here that optimizing (2) with respect to $q$ can be seen as a $K L$ regularized $R L$ problem.
+
+\sorina{Explain/prove 2 connections: the connection between regular RL formulation and this formulation, and why such a formulation is interesting.}
+\harleycomment{You might be interested in one of our recent works that addresses this: \url{https://arxiv.org/abs/2510.08526}.}
+
+\subsection{Vanilla MPO}
+
+
+
+\subsection{DMPO}
+
+
+\subsection{Implementation Tricks for Robustness}
+
+
+
+\subsection{Continual Learning Modifications for MPO}
+
+\sorina{Here, I would like to not see hacks.}
+
+
+
+
+
+\section{Results}
+
+\subsection{Hardware results: Continual Learning on the OpenAnt}
+
+\jp{Quick intro to OpenAnt with a visual of it in testbed and reference to the journal before diving into results}
+
+\subsection{Simulation results: Continual Learning on a Hydraulic Crane}
+
+\jp{Introduction to the hydraulic crane from LINC, inculding recent photos from Sandia. Also include the motivation for the crane and its challenges related to maritime robotics that were outlined in Serena's talk.}
+
+
+\subsection{(stretch) Simulation results: Continual Learning on different MuJoCo environments where we change the environment midway (increase weight, friction etc.)}
+
+
+\section{Conclusions}
+
+\end{document}

@@ -1,0 +1,957 @@
+
+\documentclass{article}
+\usepackage{graphicx} % Required for inserting images
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{minted}
+\usepackage[margin=1in]{geometry}
+\usepackage{algorithm}
+\usepackage{caption}
+\usepackage{algpseudocode}
+\usepackage{amsmath}
+
+
+\algblock{Input}{EndInput}
+\algnotext{EndInput}
+
+\newcommand{\LongState}[1]{%
+  \State \parbox[t]{\dimexpr\linewidth-1em\relax}{#1}%
+}
+
+\title{MPO Sim to Sim}
+\author{Serena Liu}
+\date{June 2026}
+
+
+\begin{document}
+
+\definecolor{backcolour}{rgb}{0.98,1,1}
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{backcolour},
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,
+    frame=single,
+    numbers=left
+}
+\lstset{style=mystyle}
+
+\newcommand{\minorheading}[1]{%
+  \vspace{0.6em}
+  \noindent\textbf{\normalsize #1}\par
+  \vspace{0.15em}
+}
+\newenvironment{minorsection}[1]{%
+  \minorheading{#1}%
+  \begin{list}{}{%
+    \setlength{\leftmargin}{2.0em}%
+    \setlength{\rightmargin}{0pt}%
+    \setlength{\topsep}{0.15em}%
+    \setlength{\partopsep}{0pt}%
+    \setlength{\parsep}{0.3em}%
+    \setlength{\itemsep}{0pt}%
+  }%
+  \item\relax
+}{%
+  \end{list}
+}
+\maketitle
+
+\newif\ifshowcomments
+\showcommentstrue   % <-- set to 
+
+\ifshowcomments
+  \newcommand{\sorina}[1]{\textcolor{teal}{Sorina: #1}}
+\else
+  \newcommand{\sorina}[1]{}
+\fi
+\section{Distributional-Critic MPO}
+
+\textcolor{red}{\textbf{Please start reading from page 10!}}
+
+\sorina{sounds good!}
+
+\subsection{Nomenclature}
+\begin{itemize}
+    \item \(z_i\): the fixed atom grid used by both the online critic and the target critic.
+
+    \item \(\hat z_i\): the Bellman-shifted target atom, (shifting the fixed atom \(z_i\) using reward \(r_t\), discount \( \gamma\), and terminal mask \(done_t\)). 
+    \[
+    \hat z_i = r_t + \gamma(1-done_t)z_i.
+    \]
+
+    \item \(m_i\): projected target probability on fixed atom \(z_i\). All of the probabilities, \(\{m_i\}_{i=0}^{K-1}\), make up the target probability distribution at \(S_t\). 
+
+    \item \(b_{r_t,\gamma,done_t}(z)\): the one-step Bellman shift operation when acting on a single atom/value:
+    \[
+    b_{r_t,\gamma,done_t}(z)
+    =
+    r_t+\gamma(1-done_t)z.
+    \]
+
+    \item \((b_{r_t,\gamma,done_t})_\#\eta(s,a)\): pushforward operation when acting on an entire distribution \(\eta(s,a)\). This means applying \(b_{r_t,\gamma,done_t}\) to every atom in the distribution while keeping the probabilities attached. This operation maps a probability distribution over future returns to a new distribution over current returns. 
+
+    \item \(\mu\): The behavior policy.
+
+    \item \(\pi\): The target policy.
+    
+\end{itemize}
+
+\subsection{Categorical Distributional Critic Update}
+\subsubsection{One-Step Distributional Critic Update}
+The distributional critic outputs logits over a fixed set of return atoms. Here, there is a discrete set of K fixed points (atoms), evenly spaced by a distance of \(\Delta z\), and \(z_i\) represent the fixed support positions of both the online and target critic distribution mesh. \(\hat z_j\) is the shifted target position, which usually fall outside of the original fixed grid \(z_i\). 
+This fixed grid is built by:
+\[ z_i = v_{\min} + i\Delta z, \qquad i=0,\dots,K-1, \]
+\[ \Delta z = \frac{v_{\max}-v_{\min}}{K-1}
+\]
+
+The online critic represents the categorical return distribution 
+\[ 
+\eta_w(s_t,a_t) = \sum_{i=0}^{K-1} p_i(s_t,a_t;w)\delta_{z_i}. 
+\]
+For a sampled transition \((s_t,a_t,r_t,s_{t+1},done_t)\), the target critic is used to construct the distributional Bellman target at current state \(S_t\). This process occurs as follows: 
+First, for each next state \(S_{t+1, b}\) taken from the replay buffer, \(N\) next actions are sampled from the target policy:
+\(
+A_{t+1, n, b} \sim \pi (\cdot \mid S_{t+1, b})
+\)
+For each of these state-action pairs, the target critic gives a distribution: 
+\[ 
+\eta_{\bar w}(S_{t+1,b}, \space A_{t+1,b,n}) = \sum_{j=0}^{K-1} p'_j(S_{t+1,b},\space A_{t+1, b};\bar w)\delta_{z_j}. 
+\] 
+Here, \(z_i\) is a fixed atom value, and \(p'_j(S_{t+1},A_{t+1};\bar w)\) is the probability assigned to that atom by the target critic. In this implementation, since \(N\) next actions \(A_{t+1}\) are sampled from \(\pi_{target}\), and the resulting target critic distributions are averaged across \(N\) actions:
+\[
+\bar p'_{b,j} = \frac{1}{N} \sum_{n=1}^N p'_{n,b,j}
+\]
+\[
+\bar \eta_{\bar w} (S_{t+1, b}) = \sum_{j=0}^{K-1} \bar p'_{b,j} \delta_{z_j}
+\]
+Thus, \(\bar p_j\) is the average target probability for atom \(z_i\). In code, this is done by:
+\begin{lstlisting}[language=Python]
+sampled_dist = self.target_critic(tiled_s, flat_a)
+
+num_atoms = sampled_dist.logits.shape[-1]
+logits = sampled_dist.logits.reshape(N, B, num_atoms)
+
+logprobs = torch.log_softmax(logits, dim=-1)
+averaged_logits = torch.logsumexp(logprobs, dim=0) - math.log(N)
+
+q_t_distribution = DiscreteValuedDistribution(
+    values=self.target_critic.atom_values,
+    logits=averaged_logits,
+)
+\end{lstlisting}
+
+Next, the Bellman equation is applied to every next-state target atom \(z_i\) from the 
+\(
+\eta_{\bar w}(s_{t+1},a')
+\)
+critic distribution to compute a Bellman-shifted current-state target atom \(\hat z_j\) using this equation:
+\[
+\hat z_j = r_t + \gamma(1-done_t)z_j
+\]
+Where the scalar reward \(r_t\) is a value added to every atom in 
+\(\eta{\bar w}(s_{t+1},a_{t+1})\).
+The probabilities, however, are still attached to the corresponding atoms \(\hat z_j\), forming a shifted distributional Bellman target:
+\[
+\mathcal{T}\eta(s_t,a_t) = \sum_{j=0}^{K-1} \bar p'_j(s_{t+1},a';\bar w) \delta_{\hat z_j} = \sum_{j=0}^{K-1} p'_j(s_{t+1},a';\bar w) \delta_{r_t+\gamma(1-done_t)z'_j}
+\]
+On a more abstract level, this process of changing the predicted next-state target distribution to a Bellman-shifted current-state target distribution is done using a forward operator that acts on the next-state target distribution, \(\eta_{\bar w}(s_{t+1}, a_{t+1})\):
+\[(b_{r_t,\gamma})_\#
+\]
+such that the current, shifted target distribution can be obtained:
+\[
+\mathcal{T}\eta_{\bar w} (S_t, A_t) = (b_{R_{t, \gamma}})_\# \eta_{\bar w} (S_{t+1}, A_{t+1})
+\]
+In other words, the future return distribution is shifted by the immediate reward and scaled by the discount factor. In distributional RL, the one-step TD error is defined at the level of probability distributions. For a transition \((s_t,a_t,r_t,s_{t+1})\), the one-step distributional TD error is
+\[
+\Delta_t^\pi
+=
+(b_{r_t,\gamma, done_t})_\#\eta_{\bar w}(S_{t+1},A_{t+1}) - \eta_w(S_t,A_t)
+\]
+In distributional RL, this is a pushforward operation, which is often defined as a transition function \(b_{r_t,\gamma} (x) = r_t + \gamma x\).  This is implemented by applying the shifting Bellman transformation to every atom of the target critic distribution. Connecting the equations above to atom-level equations, the pushforward operator on an atom-level is now:
+\[b_{R_t,\gamma, done_t}(z_j)=\hat z_j =R_t+\gamma (1-done_t)z_j
+\]
+The shifted atoms \(\hat z_j\) is what makes up the shifted target distribution \( \mathcal{T} \eta_{\bar w} (S_t, A_t)\).
+However, because the shifted atoms don't generally lie on the fixed atom grid \(\{z_i\}_{i=0}^{K-1}\), and the online critic can only output probabilities on this grid, an \(L_2\) projection is applied to map the shifted Bellman target distribution back onto the fixed grid. This projection distributes the probability mass \(p_j'(S_{t+1}, A'; \bar w)\)  of each shifted atom \(\hat z_j\) to the nearby fixed atoms \(z_l\), \(z_{r}\), etc, based on their linear distance to \(\hat z_j\). The calculation for doing so is the following, where \(m_l,m_r\) is the probability mass attached to a fixed atom:
+\[
+m_l = m_l + p_j' \frac{z_r - \hat z_j}{\Delta z}
+\]
+\[
+m_r = m_r + p_j' (\frac{\hat z_j-z_l}{\Delta z})
+\]
+This assumes the shifted atom lands between two fixed atoms: \(z_l \leq \hat z_j \leq z_u\), and this means that the probability mass \(p'_j\), which is attached to \(\hat z_j\), gets split between the probability mass of neighboring fixed atom supports.
+The resulting projected Bellman target distribution is 
+\[ \Pi_C \mathcal{T}\eta_{\bar w}(S_t,A_t) = \sum_{i=0}^{K-1} m_i\delta_{z_i}
+\]
+This current-state projected distribution is the target label used in the critic loss, constructed using the target critic's next-state prediction, the reward, the discount factor, and the projection operation.
+\\ 
+\\
+Next, the online critic also predicts the current-state distribution: 
+\[
+\eta_w (S_t, A_t) = \sum_{i=0}^{K-1} p_i(S_t, A_t; w) \delta_{z_i}
+\]
+The online critic's distribution can be updated to match the target critic's current distribution using Kullback-Leiber (KL) divergence between a target distribution P and a predicted distribution Q:
+\[
+D_{KL} (P \mid \mid Q) = \sum_{x \in T} P(x) log(\frac{P(x)}{Q(x)})
+ \]
+ \begin{align*}
+    D_{KL}(\Pi_C \mathcal{T}\eta_{\bar w}(S_t,A_t)  \mid \mid \eta_w (S_t, A_t))  
+    &= \sum_{i=0}^{K-1} P(z_i) log \frac{P(z_i)}{Q(z_i)} \\ 
+    &= \sum_{i=0}^{K-1} m_i \space log \frac{m_i}{p_i (S_t, A_t; w)} \\
+    &= \sum_{i=0}^{K-1} m_i \space log m_i -\sum_{i=0}^{K-1} m_i \space log p_i (S_t, A_t; w) \\
+ \end{align*}
+Since the first term only consists of \(m_i\), which doesn't depend on \(w\):
+\[
+\nabla_w D_{KL} = \nabla_w
+[-\sum_{i=0}^{K-1} m_i \space log p_i (S_t, A_t; w)]
+\]
+The relationship between Cross-Entropy (H) and Kullback-Leibler is connected by:
+\[
+H(P, Q) = D_{KL} (P \mid \mid Q) + H (P)
+\]
+Where \(P\) is the target distribution and \(Q\) is the predicted distribution. If the target distribution is fixed and doesn't depend on model weights, then:
+\[
+\nabla_w H(P, Q) = \nabla_w (D_{KL}(P \mid \mid Q))
+\]
+Therefore, in this case, the cross-entropy loss between the projected Bellman target probabilities, \(m_i\), and the online critic probabilities \(p_i (S_t, A_t; w)\) used to train the critic is:
+\[ \mathcal{L}_{Q}(w) = - \sum_{j=0}^{K-1} m_j \log p_j(S_t,A_t;w)
+\]
+ 
+For a batch of \(B\) replay samples, the batch critic loss is 
+\[
+\mathcal{L}_{critic}^{B}(w) = \frac{1}{B} \sum_{b=1}^{B} \left[ - \sum_{i=0}^{K-1} m_{b,i} \log p_i(S_b,A_b;w) \right]
+\]
+Using this loss, the online critic parameters \(w\) are updated:
+\[ w \leftarrow w - \alpha_q \nabla_w \mathcal{L}_{critic}^{B}(w)
+\]
+Finally, after the online critic update, the target critic is slowly updated using Polyak averaging:
+\[
+\bar w \leftarrow (1-\tau)\bar w + \tau w
+\]
+
+\subsubsection{Multi-Step Distributional Critic Update}
+The one-step distributional critic update constructs the target using only the current reward and the next-state target critic distribution. Multi-step distributional Retrace is an extension of this, where rewards and TD corrections several steps into the future are used to construct the target. In the multi-step setting, the push-forward distributional TD correction is path-dependent. This means that the TD error at time t depends on the sequence of rewards that occurred before t. 
+\\
+\\
+In one-step calculation, the following is true:
+\[b_{r_t,\gamma, done_t}(z_j)=\hat z_j =r_t+\gamma (1-done_t)z_j
+\]
+\[
+\Delta_t^\pi = (b_{R_t, \gamma})_\# \eta_{\bar w} (S_{t+1}, A_{t+1}) - \eta_{\bar w} (S_t, A_t)
+\]
+\textcolor{red}{To avoid the moving target problem, \(\eta (S_t, A_t)\) comes from the target,}
+\\
+\\
+Where \(\Delta^\pi\) is the distributional TD error. Thus, the one-step distributional target is:
+\[
+\mathcal{T}\eta_{\bar w}(S_t, A_t) = (b_{R_t, \gamma})_\# \eta_{\bar w} (S_{t+1}, A_{t+1})
+\]
+\[
+\mathcal{T}\eta_{\bar w}(S_t, A_t) = \eta_{\bar w} (S_t, A_t) + \Delta_t^\pi
+\]
+But in multi-step, a trajectory is considered, which makes the distributional TD error path-dependent. This means, the rewards before time t: \(R_0, R_1, ..., R_{t-1}\) must also be considered when computing \(\eta_{\bar w} (S_t, A_t)\) from \(\eta_{\bar w} (S_{t+1}, A_{t+1})\). These rewards can be accounted for as a cumulative discounted rewards from step 0 to t-1:
+\[
+G_{0:t-1} = \sum_{k=0}^{t-1} \gamma_k R_k = R_0 + \gamma R_1 + ... + \gamma^{t-1} R_{t-1}
+\]
+To calculate the discounted sum of rewards from a starting state 0, sum \(G_{0:t-1}\), the accumulated discounted rewards up to t-1, with \(\gamma^t z_i\), the discounted value of the next state, which is a term that estimates the rest of the returns (Rather than calculating the returns into infinity):
+\[
+b_{G_{0:t-1},\gamma^t}(z_i)
+=
+G_{0:t-1}+\gamma^t z_i.
+\]
+This sum also acts as a push-forward operator, since it shifts the target distribution at time t + n back to the target distribution at current time by acting on every possible return value z.
+\\
+\\
+The paper defines the path-dependent distributional TD error at time t as a pushforward measure from \(\Delta_t^\pi\), dependent on \(G_{0:t-1}\): 
+\[
+\tilde{\Delta}_{0:t}^\pi 
+   =
+   (b_{G_0:t-1, \gamma^t})_\# \Delta_t^\pi
+\]
+This means the multi-step distributional TD error at time t depends on the sequence of rewards \((R_s)_{s=0}^{t-1}\) leading up to t. Thus, the multi-step distributional target is:
+\begin{align*}
+    \mathcal{R}\eta_{\bar w}(S_0, A_0) 
+    &= \eta_{\bar w} (S_0, A_0) + \sum_{t=0}^\infty c_{1:t} \tilde\Delta_{0:t}^\pi \\
+    &= \eta_{\bar w} (S_0, A_0) + \sum_{t=0}^\infty c_{1:t}(b_{G_0:t-1, \gamma^t})_\# \Delta_t^\pi \\
+    &= \eta_{\bar w} (S_0, A_0) + \sum_{t=0}^\infty c_{1:t}(b_{G_0:t-1, \gamma^t})_\# [(b_{R_t, \gamma})_\# \eta_{\bar w} (S_{t+1}, A_{t+1}) - \eta_{\bar w} (S_t, A_t)] \\
+    &= \eta_{\bar w} (S_0, A_0) + \sum_{t=0}^\infty c_{1:t}[b_{G_0:t, \gamma^{t+1}})_\# \eta_{\bar w} (S_{t+1}, A_{t+1}) - b_{G_0:t-1, \gamma^{t}})_\# \eta_{\bar w} (S_t, A_t)]
+\end{align*}
+Where \(\mathcal{R}\) is the distributional Retrace operator. The    
+
+Let \(c_t\) be the Retrace Tracing factor, \(\pi\) be the target policy, and \(\mu\) be the behavior policy, then:
+\[
+c_t = \lambda \min\left(1,\frac{\pi(A_t|S_t)}{\mu(A_t|S_t)}\right)
+\]
+This correction factor controls how much a sample is trusted at time t: If the sampled action was likely to have occurred under \(\pi\), then \(c_t\) is close to \(\lambda\). If the action was not likely to occur under \(\pi\), then \(c_t\) is close to 0. The product of Retrace factors from time k = 1 to t is: 
+\[ c_{1:t} = \prod_{k=1}^{t} c_k = c_1 c_2 ... c_t \qquad c_{1:0}=1. 
+\].
+
+
+Now, we can perform a projection to map the shifted distribution to a new categorical target distribution over the fixed atom supports we specified:
+\[
+m_t
+=
+\Pi_C \mathcal{R}\eta_{\bar w}(S_t,A_t),
+\]
+We then compute the loss using entropy loss between this new categorical target distribution, and the online critic's distribution. T 
+The gradient update for the critic weights thus follows:
+\[
+ w \leftarrow w - \alpha_q \nabla_w \mathbb{CE} [\Pi_c \mathcal{R}\eta_{\bar w}(S_t,A_t) \mid \eta_w (S_t, A_t)]
+\]
+The short-hand notation \(\mathbb{CE}(\eta_{\bar w} \mid \eta_w)\) = \(\mathbb{CE}_w(\eta_{\bar w})\) is adopted. Thus, the estimate to the cross-entropy term is:
+\begin{align*}
+    \mathbb{CE}_w (\eta_{\bar w} (S_t, A_t)) 
+    &= \mathbb{CE}_w (\Pi_C \mathcal{R}\eta_{\bar w}(S_t,A_t)) \\
+    &=
+\end{align*}
+
+
+However, the term \(\Pi_c \mathcal{R}\eta_{\bar w}(S_t,A_t)\) is the exact target over all possible trajectories under the behavior policy, but in sample-based RL, only one sampled trajectory is available. Thus, an unbiased estimate to the cross-entropy can be built: 
+this, the cumulative path error, \((b_{G_0:t-1, \gamma^t})_\# \Delta_t^\pi\), can be optained by pushing the one-step TD error \(\Delta_t^\pi\) at time t through the push-forward oeprator \(G_{0:t-1}\), with the proof as follows:
+
+nd thus can be defined as a pushforward measure from \(\Delta_t^\pi\), meaning that the error at time t, \(\Delta_t^\pi\), is pushed forward by the past partial return \(G_{0:t-1}\). Since \(\Delta_t^\pi\) is the one-step distributional TD error, the following is true:
+\begin{align}
+   \tilde{\Delta}_{0:t}^\pi 
+   &=
+   (b_{G_{0:t-1}, \gamma^t})_\# \Delta_t^\pi \\
+   &= (b_{G_{0:t-1}, \gamma^t})_\# [(b_{R_t,\gamma, done_t})_\# \eta_{\bar w}(S_{t+1},A_{t+1}) - \eta_{\bar w}(S_t,A_t)] \\
+   &= (b_{G_{0:t}, \gamma^{t+1}})_\# \eta_{\bar w}(S_{t+1}, A_{t+1}) -( b_{G_{0:t-1}, \gamma^t})_\# \eta_{\bar w}(S_{t}, A_{t})
+\end{align}
+The pushforward composition states:
+\[
+(b_{G_0:t-1, \gamma^t})_\# (b_{R_t,\gamma, done_t})_\# =
+\]
+
+
+\subsubsection{E Step}
+In the E-step, for each replay state \(S_B\), \(N\) candidate actions are sampled from the target actor, and clamping is done on the sampled actions:
+\[
+A_{b, n,\text{raw}} \sim \pi(\cdot \mid S_B), n = 1, ..., N
+\]
+\[
+A_{b, n, \text{clip}} = \text{clip} (A_{\text{min}}, A_{\text{max}})
+\]
+\(A_{B, n, \text{clip}}\) will be referenced as \(A_{B, n}\) for concision. For each sampled action, the target distributional critic outputs a probability distribution. The scalar expected Q-value is then obtained from this distribution:
+\[
+Q_{\bar w}(S_b, A_{b,n}) = \mathbb{E} [\eta_{\bar w}(S_b, A_{b,n})] = \sum_{i=0}^{K-1}z_i p_i (S_b, A_{b,n})
+\]
+Next, using these Q-values, a temporary non-parametric policy \(q (a \mid s)\) is constructed, such that high-value actions \(A_{b,n}\) are upweighted with more probability mass, while also applying a proximity constraint \(\epsilon_E\) to prevent the reweighing from being too aggressive (and thus, leading \(q(\cdot \mid s\) to stray too far from \(\pi_{\theta'}(\cdot \mid s)\). This is done by solving:
+\[
+\text{max}_q \mathbb{E}_{s \sim D} [\mathbb{E}_{a \sim q(\cdot \mid s)}[Q_{\bar w}(s, a)]], \space s.t. 
+\mathbb{E}_{s \sim D}[KL (q(\cdot \mid s))] \leq \epsilon_E
+\]
+To solve this, weights 
+\[
+w_{b,n} = \text{softmax}_n (\frac{Q_{b,n}}{\eta*}) = \frac{e^{ Q_{b,n} / \eta*}}{\sum_m e^{Q_{b,n} / \eta*}}
+\]
+In order to do so,
+A dual objective is then minimized to solve for the temperature \(\eta*\), which is a scalar that controls the weight size - this is done via a temperaturel dual loss. Next, a softmax operation is then done over \(N\) sampled actions within one state to compute for the action weights:
+The temperature \(\eta *\) is updated through a temperature dual loss:
+\[
+L_\eta = \eta [\epsilon + \frac{1}{B} \sum_{b=1}^B \text{log} \sum_{n=1}^N \text{exp} (\frac{Q(S_b, A_{n,b})}{\eta}) - \text{log} N]
+\]
+
+\subsubsection{M Step}
+The E-step produced an improved nonparametric policy \(q (A \mid S\) that is a weighted set of \(N\) action samples per state, and normalized weights \(w_{b,n}\) for each action. The M-step projects this back into a parametric actor, by fitting the online policy \(\pi_{\theta}\) to the weighted samples of \(q (A \mid S)\). To do this, a decoupled-maximum-likelihood objective is used. First, a mean and a standard deviation-update distribution are constructed, with \(\theta'\) being the target policy and \(\theta\) being the online policy. 
+\[
+\text{mean}: \mathcal{N}(\mu_{\theta}(s), \sigma_{\theta'}(s)^2)
+\]
+\[
+\text{standard deviation}: \mathcal{N}(\mu_{\theta'}(s), \sigma_{\theta}(s)^2)
+\]
+Two sets of log probabilities can be computed, using the set of actions \(A_{b,n}\) sampled and clamped from the target actor in the E-step:
+\[
+\text{mean}: \text{log} \mathcal{N}(A_{b,n};\mu_{\theta}(s), \sigma_{\theta'}(s)^2)
+\]
+\[
+\text{standard deviation}: \text{log} \mathcal{N}(A_{b,n};\mu_{\theta'}(s), \sigma_{\theta}(s)^2)
+\]
+The overall policy loss becomes the following. This term is the one pulling the online actor to be updated in the direction such that actions with larger weights from E-step are more likely, and this is done by finding the cross-entropy loss for both the mean and standard deviation between the online policy and \(q(S, A)\)
+\begin{align*}
+    L_{policy} 
+    &= L_{\mu} + L_{\sigma} \\
+    &= - \mathbb{E}_{s} \sum_n^N w_n \space  \text{log} \mathcal{N}(A_{n,b}; \mu_\theta (s), \sigma_{\theta'} (s)^2) - \mathbb{E}_{s} \sum_n^N w_n \space \text{log} \mathcal{N}(A_{n,b}; \mu_{\theta'} (s), \sigma_{\theta} (s)^2)
+\end{align*}
+\begin{lstlisting}[language=Python]
+curr_d = self.actor.forward(obs)
+curr_mu, curr_sigma = curr_d.base_dist.loc, curr_d.base_dist.scale
+
+# Weighted log-likelihood under current policy.
+# build a separate normal distribution for mean & standard dev, then find expected val
+log_probs_mean = dist.Normal(
+    curr_mu.unsqueeze(1), 
+    b_sigma.detach().unsqueeze(1)
+).log_prob(action_samples).sum(-1)
+
+log_probs_stddev = dist.Normal(
+    b_mu.detach().unsqueeze(1)
+    curr_sigma.unsqueeze(1)
+).log_prob(action_samples).sum(-1)
+
+loss_policy_mean = -(weights.detach() * log_probs_mean).sum(-1).mean()
+loss_policy_stddev = -(weights.detach() * log_probs_stddev).sum(-1).mean()
+
+nll = loss_policy_mean + loss_policy_stddev
+\end{lstlisting}
+Next, there is also a KL penalty term, which stops the online actor from moving too far from the target actor in a single update. In this case, this KL penalty term is decoupled into separate bounds on the mean and covariance shifts, since the two parameter groups have very different sensitivities. Furthermore, each action dimension is constrained separately:
+Each action dimension \(j \in J\) has a separate Gaussian distribution. 
+\\
+\textcolor{red}{fix this part!!}
+\\
+For example, for the mean KL constraint, there are \(j\) number of separate constraints, where \(J\) = the action dimension:
+\[
+\text{KL}_{\mu, j} = \mathbb{E}_{s \sim D}[KL_{\mu,j} (\pi_{\theta'} \mid\mid \pi_\theta)] \leq \epsilon_\mu
+\] 
+\[
+\text{KL}_{\sigma, j} =\mathbb{E}_{s \sim D}[KL_{\sigma, j}(\pi_{\theta'} \mid\mid \pi_\theta)] \leq \epsilon_\sigma
+\] for each \(j\) = 1, ..., \(J\). 
+The total KL penalty becomes:
+\[
+L_{KL} = \sum_{j=1}^J \text{stopgrad}(\alpha_{\mu, j}) \text{KL}_{\mu, j} +\sum_{j=1}^J \text{stopgrad}(\alpha_{\sigma, j}) \text{KL}_{\sigma, j}
+\]
+The actor thus minimizes the sum of these losses via this fully constrained objective:
+\begin{align*}
+    L_\pi (\theta) 
+    &= L_{policy} + L_{KL} \\
+    &= - \mathbb{E}_{s} \sum_i^N w_i \space  \text{log} \mathcal{N}(a_i; \mu_\theta (s), \sigma_{\theta'} (s)^2) - \mathbb{E}_{s} \sum_i^N w_i \space \text{log} \mathcal{N}(a_i; \mu_{\theta'} (s), \sigma_{\theta} (s)^2) + \sum_{j=1}^J \alpha_{\mu, j} \text{KL}_{\mu, j} +\sum_{j=1}^J \alpha_{\sigma, j} \text{KL}_{\sigma, j}
+\end{align*}
+Furthermore, the multipliers used \(\alpha_{\mu, j}, \alpha_{\sigma, j}\) control how strongly the actor is penalized for violating the mean and standard-deviation KL constraints. These are trainable dual variables that can be solved through their own dual optimization. Also, the log\(\alpha_\mu\), log\(\alpha_\sigma\), and log\(\eta\) values are all clamped at \(1e^{-8}\) before entering the softplus operation.
+\[
+\alpha_{\mu, j} = \text{softplus} (\text{log} \alpha_{\mu, j}) + 10^{-8}
+\]
+\[
+L_{\alpha_\mu} = \sum_{j=1}^J \alpha_{\mu, j} (\epsilon_\mu - \text{stopgrad}(KL_{\mu, j}))
+\]
+\[
+\alpha_{\sigma, j} = \text{softplus} (\text{log} \alpha_{\sigma, j}) + 10^{-8}
+\]
+\[
+L_{\alpha_\sigma} = \sum_{j=1}^J \alpha_{\sigma, j} (\epsilon_\sigma - \text{stopgrad}(KL_{\sigma, j}))
+\]
+\begin{lstlisting}[language=Python]
+
+\end{lstlisting}
+Due to the stop-gradients and separate optimization processes, it should be clarified that policy weights \(\theta\) is updated by \(L_\mu + L_\sigma + L_{KL}\). The multipliers log\(\alpha_\mu\), log\(\alpha_\sigma\), and log\(\eta\) are updated by \(L_{\alpha_\mu} + L_{\alpha_\sigma} + L_{\eta}\). The temperature log\(\eta\) is updated by \(L_\eta\). 
+
+
+\subsection{Problems}
+Experimentally, once actor learning begins, many times if the starting position of the target is far away from the payload, the crane begins to swing, causing larger oscillations in the payload as well, and in many cases the crane gradually retreats into an extreme, upright position, and the policy only sends actions of 0.4 or -0.4 in magnitude for each of the four dimensions. 
+\\
+\\
+In the initial implementation, the actor outputs a regular Gaussian distribution, and actions are sampled from this distribution: \(a_{\text{raw}} \sim \mathcal{N} (\mu (s), \sigma (s))\). The mean of this distribution is forced to be inside the action bounds: \(\mu (s) \in [a_{\text{min}}, a_{\text{max}}]\) through this equation, with \(\mu\) being the constrained mean, and \(u\) being the raw, unconstrained number:
+\[
+\mu = a_{\text{min}} + (a_{\text{max}} - a_{\text{min}}) \space \text{sigmoid} (u)
+\]
+However, despite the mean being bounded, the sampled actions from \(\mathcal{N}\) is not bounded and can go outside the action range. The first approach is to clamp the action samples taken, \(a_{sample}\), by: 
+\[
+a_{\text{sample}} = \text{clip}(a_{\text{raw}}, a_{\text{min}}, a_{\text{max}})
+\]
+The resulting \(a_{\text{sample}}\) would be sent to the environment for execution and stored in the replay buffer. However, the probability being computed is based on the action that is stored and executed, which is: \(\text{log} \mathcal{N}(a_{\text{sample}} \mid \mu, \sigma)\). In reality, the true probability of the action is \(\text{log} \mathcal{N}(a_{\text{raw}} \mid \mu, \sigma)\). 
+
+In retrace, the importance ratio used is:
+\[
+c_t = \lambda \min\left(1,\frac{\pi(A_t|S_t)}{\mu(A_t|S_t)}\right)
+\]
+Where \(A_t\) is the replayed / post-clipping action. However, the distributions \(\pi\) and \(\mu\) are still Gaussian distributions, and computing \(\text{log} \pi (A_{\text{clip}})\) and \(\text{log} \mu (A_{\text{clip}})\) treats \(A_{text{clip}}\) as if it's a raw Gaussian sample. 
+
+When the weights are constructed in the E-step, 
+
+since all extreme actions are clipped to 0.4 or -0.4, this leads to a large increase in the probability of them -- and thus, a greater weight assigned to these actions when constructing the nonparametric \(q(A \mid S)\). 
+\\
+\\
+The consequence of this is that in the M-step. The policy loss equation in M-step is:
+\begin{align*}
+    L_{policy} 
+    &= L_{\mu} + L_{\sigma} \\
+    &= - \mathbb{E}_{s} \sum_n^N w_n \space  \text{log} \mathcal{N}(A_{n,b}; \mu_\theta (s), \sigma_{\theta'} (s)^2) - \mathbb{E}_{s} \sum_n^N w_n \space \text{log} \mathcal{N}(A_{n,b}; \mu_{\theta'} (s), \sigma_{\theta} (s)^2)
+\end{align*}
+Where \(A_{n,b}\) is the clipped action. \(\text{log} \mathcal{N}(A_{n,b}; \mu_\theta (s), \sigma_{\theta'} (s)^2)\) incorrectly treats this clipped action value as if it were the raw action sampled from the target Gaussian actor, when in reality, many different raw target policy action samples outside the clipping range may all be clipped to the same boundary action. The M-step thus could receive many weighted samples of actions on the boundary.
+t
+
+These \(A_{n,b}\) actions are clipped actions sampled from the target policy in the E-step, and thus as the online actor updates toward the target actor in M-step, the policy loss treats as if the target policy naturally sampled many actions at exactly the boundary. This could push the online actor to update in an undesirable direction.
+\[
+\text{log} \mathcal{N}(A_{n,b}; \mu_\theta (s), \sigma_{\theta'} (s)^2)
+= - \frac{1}{2} \text{log}(2\pi) - \text{log}\sigma - \frac{(a - \mu)^2}{2 \sigma^2}
+\]
+Plug into the loss equation:
+\[
+L_\mu =  \sum_n^N w_n [ \frac{1}{2} \text{log}(2\pi) + \text{log}\sigma + \frac{(a - \mu)^2}{2 \sigma^2}]
+\]
+For gradient update with respect to 
+
+
+the online actor's Gaussian distribution is thus training toward a nonparametric distribution that favors these larger magnitude actions, which is precisely why the crane experimentally gets stuck in an upright position. 
+\subsubsection{Fix}
+To address this, ACME's MPO proposes to compute a training penalty term for sampled actions outside [-1, 1]
+
+
+% First page
+\begin{algorithm}
+\caption{Maximum a Posteriori Policy Optimization (MPO)}
+...
+\end{algorithm}
+
+\clearpage
+
+% Second page
+\begin{algorithm}
+\ContinuedFloat
+d
+\caption{MPO (continued)}
+..
+\end{algorithm}
+
+
+\subsubsection{Actor and Critic Network Architecture}
+\begin{minorsection}{Network Architecture}
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.8\textwidth]{ac-network.png}
+    \caption{Architectures of both Actor and Critic.}
+    \label{fig:actor_critic_architecture}
+\end{figure}
+\textbf{Actor: }The actor network consists of two main sequential parts: an MLP body with 3 layers, and two parallel output heads, one for the mean and one for the standard deviation. 
+The MLP has three linear layers [256, 256, 256], and the weight and bias initialization for all three layers follows:
+\[
+W_{\text{linear}} \sim U(-\sqrt{\frac{3 \cdot \text{0.333}}{\text{fan-out}}},\sqrt{\frac{3 \cdot \text{0.333}}{\text{fan-out}}})\qquad B_{\text{linear}} = 0  \]
+For MLPs, fan-in is the number of inputs to a hidden unit, while fan-out is the number of outputs. Fan-in mainly preserves the scale of forward activations. Fan-out preserves the scale of backward gradients. \\
+For both the mean and standard deviation output heads, the weights are initialized from a zero-mean normal distribution truncated at 2 standard deviations, while the bias is zero
+$$
+W_{\mu, \sigma} \sim \mathcal{N}(0,\sigma^2_{\text{desired}}), \quad W\in [-2 \sigma_{\text{d}},2 \sigma_{\text{d}}] , \quad B_{\mu,\sigma} =0
+$$
+A correction factor 0.87962566 is applied to compensate for the variance lost through truncation in order to ensure that the variance in weights $Var(W)$ stay at the desired level, even with truncation. The normal distribution being sampled for weights is thus:
+$$
+W_{\mu,\sigma} \sim \mathcal{N}(0,\sigma^2_{\text{true}}), \quad \sigma_{\text{true}}=\frac{
+\sqrt{\dfrac{10^{-4}}{\mathrm{fan\text{-}in}}}
+}{
+0.87962566
+}
+$$
+For the mean output head, there is no post-network transformation, but there is a transformation for the standard deviation output, as follows:
+\begin{equation}\label{eq:mu}
+u_\mu(s) = W_\mu h(s) + b_\mu
+ \quad \Rightarrow \quad \mu(s)= u_\mu (s) 
+ \end{equation}
+\[u_\sigma (s) = W_\sigma h(s) + b_\sigma \quad \Rightarrow \quad \sigma(s) = \operatorname{softplus}(u_\sigma (s)) \frac{\sigma_{init}}{\operatorname{softplus}(0)} + \sigma_{min} \] 
+With \(\sigma_{\min}=10^{-6}\) and \(\sigma_{\mathrm{init}}=0.3\).
+The reason why a $\text{softplus}(0)$ is in the denominator for the scale transformation is because, if the scale head initially outputs \(u_\sigma(s)\approx 0\), then
+\[\sigma(s) \approx \sigma_{\mathrm{init}}+\sigma_{\min}
+\] 
+This makes the initial standard deviation controlled by the explicit hyperparameter
+\(\sigma_{\text{init}}\). Furthermore, this makes the actor's \(\sigma\) change more gently with respect to the raw scale-head output, which could lead to less aggressive actor changes.
+
+\sorina{for completeness, I wrote the definition of softplus.
+Softplus is a smooth, continuously differentiable activation function used in artificial neural networks, defined as \(f(x) = \ln(1 + e^x)\). It acts as a smooth approximation to the ReLU function and is primarily used to constrain neuron outputs to strictly positive values
+}
+\textbf{Critic:} 
+The critic network consists of three main sequential parts: a multiplexer that concatenates observation with action, an MLP body with three layers, and an output head.
+The multiplexer clamps the action within a set bound, then concatenates the observation and action before feeding the result into the MLP, which has three linear layers [512, 512, 256] with the same weight and bias initializations as the actor network.
+For the output head, the value-based critic has a scalar value head that is a linear layer with size [256,1], initialized as follows with a correction factor to ensure the desired weights variance:
+\[
+W_{Q} \sim \mathcal{N}(0,\sigma^2_{\text{desired}}) + W_Q \in [-2\sigma_{d}, 2\sigma_d] \quad \Rightarrow \quad W_Q \sim \mathcal{N}(0,\sigma^2_{\text{true}}), \sigma_{\text{true}} =\frac{\sigma_{
+\text{desired}}}{0.87962566} =\frac{
+\sqrt{\dfrac{10^{-4}}{\mathrm{fan\text{-}in}}}
+}{0.87962566}
+\]
+This preserves $Var(W_q)=\sigma_{\text{desired}}$.
+For the distributional critic, the output head is a linear layer mapping from 256 to the number of logits over fixed return atoms (in this case, 101). However, \textcolor{red}{in the output head for the distributional critic, the correction factor on weights variance is not applied:}
+\[
+W_{Q} \sim \mathcal{N}(0,\sigma^2_{\text{desired}}) + W_Q \in [-2\sigma_{d}, 2\sigma_d] \quad \Rightarrow \quad W_Q \sim \mathcal{N}(0,\sigma^2_{\text{true}}), \sigma_{\text{true}} = 0.87962566 \sigma_{\text{d}}  =0.87962566\sqrt{\dfrac{1}{\mathrm{fan\text{-}in}}}
+\]
+This doesn't preserve the variance, so $Var(W_q)=0.87962566 \sigma_{\text{desired}}.$
+The raw network output is used as the critic value for both critic types:
+\[
+Q(s,a) = u_Q(s,a) = W_Q h(s,a) + b_q
+\]
+%Actor: The Tanh activation function ensures data outputted will always fall strictly in the range of -1, 1. Thus, rather than artificially constraining the mean output to be within the action bounds by clipping actions outputted by the actor network, in Tanh, the clipping is embedded inside the network itself.  \sorina{there's an error with the minor section.}
+\end{minorsection} 
+
+\begin{minorsection}{Variance Scaling in Weight Initialization} 
+For a single neural in a forward pass, the operation followed and the variance is:
+\[
+z = \sum_{i=1}^n w_i x_i \quad \text{Var}(z) =\sum_{i=1}^n \text{Var}(w_i) \text{Var}(x_i)=n \times \text{Var}(W) \times \text{Var}(X)
+\]
+Thus, $\text{Var}(w)= \frac{1}{n} \frac{\text{Var}(z)}{\text{Var}(x)}$, where $\frac{\text{Var}(z)}{\text{Var}(x)}$ is the ratio between the output variance and the input variance. This ratio can be represented as scale:
+\[
+\text{Var}(w) = \frac{\text{scale}}{n}
+\]
+Thus, the desired variance for weights of a layer should depend on the layer size $n$:
+\[
+\sigma_{\text{desired}} = \sqrt{\frac{\text{scale}}{n}}
+\]
+The intuition behind variance scaling is that, if weights are sampled from a distribution that has the desired variance, if the truncated normal condition applies, then the true distribution formed by the weights has a true variance smaller than the desired variance:
+\[
+W \sim \mathcal{N}(0,\sigma_{\text{desired}}), \quad W \in [-2\sigma_{\text{desired}},2\sigma_{\text{desired}}] \Rightarrow W_{\text{true}} \sim \mathcal{N}(0,0.87962566 \sigma_{\text{desired}})
+\]
+In order to prevent the shrinking of variance $Var(W)$, the initial distribution from which weights are sampled from can have a correction factor applied:
+\[
+W \sim \mathcal{N}(0,\frac{\sigma_{\text{desired}}}{0.87962566 }), \quad W \in [-2\frac{\sigma_{\text{desired}}}{0.87962566 },2\frac{\sigma_{\text{desired}}}{0.87962566 }] \Rightarrow W_{\text{true}} \sim \mathcal{N}(0, \sigma_{\text{desired}})
+\]
+This therefore ensures the final variance of the sampled weights match the condition $\sigma_{\text{desired}}$ \\
+The uniform distribution for weight initialization allows weights to be sampled by: 
+\[
+W \sim \mathcal{U}(-a, a), \quad \text{where} \quad \text{Var}(W)=\frac{a^2}{3}
+\]
+Therefore, it can be derived to obtain:
+\[
+W \sim U(-\sqrt{\frac{3 \cdot \text{scale}}{n}},\sqrt{\frac{3 \cdot \text{scale}}{n}})
+\]
+The truncated normal distribution for weight initialization samples weights from a normal distribution but removes values outside two standard deviations. 
+\[
+W \sim \mathcal{N}(0,\sigma^2_{\text{initial}}), \quad W\in [-2 \sigma_{\text{initial}},2 \sigma_{\text{initial}}]
+\]
+For a standard normal distribution with $\mu = 0$ and $\sigma = 1$, when truncated to the interval $[-2,2]$, its standard deviation  $\sigma = 0.87962566103423978$. Therefore, the truncated distribution's standard deviation is:
+\[
+\sigma_{\text{final}} =0.87962566103423978 \times \sigma_{\text{initial}} \qquad W \sim \mathcal{N}(0,\sigma^2_{\text{final}})
+\]
+\sorina{this x is just regular multiplication, no?}
+Therefore,
+\[
+\sigma_{\text{final}} = \sqrt{\text{Var}(w)}=\sqrt{\frac{\text {scale}}{n}} \qquad \rightarrow \qquad\sigma_{\text{initial}} = \frac{\sqrt{\text {scale} / n }}{0.87962566103423978}
+\]
+\end{minorsection}
+
+\subsubsection{Buffer and Target Building}
+\begin{minorsection}{N-Step Transition}
+Each 1-step transition is stored into the Replay Buffer as $(s_t, a_t, R_t, T_t, U_t, s_{t+1})$. $T_{t}$ is the termination indicator, and $U_{t}$ is the truncation indicator. If either flag $=1$, then $s_{t+1}$ is the final state of the current episode. However, upon sampling transitions for training from the replay buffer, the learner collapses an n-step window into 1 transition - thus, each sampled transition contains the initial state and action, an n-step discounted return, and the final arrived state. This can only be computed once the ${(t+n)}^{th}$ environment transition has happened: 
+\[
+(s_t, a_t, R_{t:t+n},s_{t+n}) \]
+The N-step discounted return $R_{t:t+n}$, and $D_{t:t+n}$ (an N-step product of agent discounts $\gamma_i$ and environment discounts $ (1 - T_i)$) is computed. The agent discount $\gamma_i$ is used by the agent to discount future returns. The environment discount $(1 - T_i)$ is 1 for all steps except at a termination boundary. Note that $R_{t:t+n}$ includes rewards from $t$ to $t+n-1$, and the last state included in the collapsed transition above is
+\[
+(s_{t+n-1},a_{t+n-1},r_{t+n-1},T_{t+n-1}, U_{t+n-1},s_{t+n})
+\]
+\[\underbrace{ D_{t:t+n} = \gamma^{n-1} \prod_{j=0}^{n-1}(1-T_{t+j})}_{\text{Bootstrap Coefficient}} \quad
+\underbrace{R_{t:t+n} = \sum_{k=0}^{n-1}\gamma^k \left(\prod_{j=0}^{k-1} (1-T_{t+j}
+\right) r_{t+k}}_{\text{Accumulated Reward}} \quad
+\]
+For example, for n-step = 5:
+\[
+R_{t:t+5} = r_t + \gamma d_t r_{t+1} + \gamma^2 d_t d_{t+1} r_{t+2} + ...+\gamma^4 d_t d_{t+1} d_{t+2}d_{t+3}r_{t+4} 
+\quad
+D_{t:t+5}=\gamma^4 d_t d_{t+1} d_{t+2}d_{t+3}d_{t+4}
+\]
+The critic target multiples one final $\gamma$ to $D_{t:t+n}$ during training time, thus making the final bootstrape coefficient $\gamma D_{t:t+n}$:
+\[
+\text{target} = R_{t:t+n} + \gamma D_{t:t+n}Z_{w'}(s_{t+n}, a_{t+n})
+\]
+\end{minorsection}
+\subsubsection{Transitions and Episode Boundaries}
+\begin{minorsection}{Episode Boundaries} 
+If a transition marks an episode boundary, meaning that in $(s_t, a_t, r_t, s_{t+1}, T_t, U_t)$, $T_t$ (termination) or $U_t$ (truncation) = 1, then that indicates the resulting state of the environment - the $s_{t+1}$ obtained after executing $a_t$ in $s_t$ - is an ending state either due to a termination or a truncation. Different kinds of boundaries lead to different calculations during training:\\
+Boundaries
+$\begin{cases}
+1, \quad \text{if $T_{t+k}$ or $U_{t+k}$ = 1, thus $s_{t+m}$ is a boundary state}\\
+0, \quad \text{otherwise}
+\end{cases}$ \\
+A boundary determines the horizon of the collapsed replay sample. If a boundary occurs at $t+m$ where $ m < n$, then the collapse includes transitions up to $t+m-1$,  but excludes $t+m$ and onwards. This means the last transition used when computing the n-step collapsed transition is $(s_{t+m-1},a_{t+m-1},r_{t+m-1},T_{t+m-1},U_{t+m-1}, s_{t+m})$:
+\[(s_t, a_t, R_{t:t+n},s_{t+n}) \rightarrow (s_t, a_t, R_{t:t+m},s_{t+m})\]
+However, a boundary can happen because of either a termination or a truncation. The bootstrap coefficient and accumulated reward differs between the two cases. \\
+For termination, the target is computed as: $y = R_{t:t+m}$, and the environment discount $D_{t:t+n}$ is set to zero, not permitting bootstrapping:
+\[
+D_{t:t+m} = \gamma^{m-1} \prod_{j=0}^{m-1}(1-1)=0 \quad
+R_{t:t+m} = \sum_{k=0}^{m-1}\gamma^k \left(\prod_{j=0}^{k-1} (1-T_{t+j})
+\right) r_{t+k} = \sum_{k=0}^{m-1} \gamma^k r_{t+k}
+\]
+For truncation, the target is $y = R_{t:t+m} + \gamma D_{t:t+m}Z_{w'}(s_{t+m}, a_{t+m})$, and bootstrapping of future returns is permitted. The two collapse terms are:
+\[
+D_{t:t+k} = \gamma^{k-1} \prod_{j=0}^{k-1}(1-0)=\gamma^{k-1} \quad
+R_{t:t+m} = \sum_{k=0}^{m-1}\gamma^k \left(\prod_{j=0}^{k-1} (1-T_{t+j})
+\right) r_{t+k} = \sum_{k=0}^{m-1} \gamma^k r_{t+k}
+\]
+\end{minorsection}
+\begin{minorsection}{Valid Transitions}
+Valid
+$\begin{cases}
+1, \quad \text{valid transition}\\
+0, \quad \text{if $T_{t-1} = 1$, or $U_{t-1}= 1$, then $V_{t} = 0$ }
+\end{cases}$ \\ If the current state $s_t$ is termination or truncation (meaning that $T_{t-1} = 1$, or $U_{t-1}= 1$), then $s_{t+1}$ is a reset state, and the transition $(s_{t}, a_{t}, r_{t}, s_{t+1})$ is not valid and shouldn't be used when sampling transitions during training.
+\end{minorsection}
+\begin{minorsection}{Retrace:}  \textcolor{red}{this part isn't complete, as i was still working on retrace yesterday}
+Retrace is an alternative to the N-step transition technique mentioned above. First, suppose a sequence with $K$ transitions and $K+1$ states:
+\[s_0, a_0, r_1, d_1, s_1, a_1, r_2, d_2,.. a_{K-1}, r_K, d_K, s_K\]
+For each state, one action distribution is obtained from target policy: $\pi (s_k)$
+Then, sample $N$ actions from $\pi(s_K)$, and evaluate them using target critic to obtain a value estimate of each state:
+\[
+V(s_t) = \mathbb{E}_{a\sim \pi(\cdot \mid s_t)} \left[Q_{w'}(s_t, a^\pi)\right] \approx \frac{1}{N}\sum_{n=1}^N Q_{w'}(s_t, a_{t,n}^\pi), \quad a_{t,n}^\pi \sim \pi_{\theta'}(\cdot \mid s_t) \]
+\[\text{Thus, obtaining: } V(s_t), V(s_{t+1}), ... V(s_{t+k})\]
+
+The one-step target equation is the following, with $\beta = \gamma (1 - \text{done})$
+\[
+y =r_{t+1} + \beta_{t+1} Q_{w'}(s_{t+1},a_{t+1}) = r_{t+1} + \beta_{t+1} \bar V_{t+1}\quad \]
+\[ \delta_t = r_{t+1} + \beta_{t+1} V_{t+1}  - Q_{w'}(s_{t},a_{t}) 
+\]
+In computing the retrace target, future TD errors $\delta_{t+1}, \delta_{t+2},..$ are added as well, but are downscaled by a weight $c$, which reduces the effect of returns in the trajectory whose replay actions are not likely according to the target policy: 
+\[
+Q^{ret}{(s_t, a_t)} = Q_{w'}(s_t, a_t) + \delta_t + \beta_{t+1} c_{t+1} \delta_{t+1} + \beta_{t+1} \beta_{t+2} c_{t+1} c_{t+2} \delta_{t+2} + ...
+\]
+The tail of $Q^{ret}_t$ can be computed by: 
+\[Q^{ret}_{t+1} = Q_{w',t+1}+ \delta_{t+1} + \beta_{t+2} c_{t+2} \delta_{t+2} + ... 
+\quad\Rightarrow \quad Q^{ret}_{t+1}-Q_{w',t+1}=\delta_{t+1} + \beta_{t+2} c_{t+2} \delta_{t+2} + ...\]
+\begin{align*}
+  \text{Therefore, }Q^{ret}_t 
+  &= Q_{w'}(s_t, a_t) + \delta_t + \beta_{t+1} c_{t+1} (Q^{ret}_{t+1}-Q_{w',t+1}) \text{, substitute in }\delta_t:\\
+  &=r_{t+1}+\beta_{t+1}[V_{t+1} +c_{t+1}(Q^{ret}_{t+1}-Q_{w',t+1})]
+\end{align*} 
+This can be computed via recursion, starting from state $K-1$ in the trajectory, since the last state $K$ is the bootstrap state: $Q^{ret}_{K-1} = r_K + \beta_K V_k$. Here, $\beta_k = 0$ if it is a terminal state, and $\beta_k = \gamma$ if it is a truncation state.
+
+Compute the importance-sampling ratio, where $\rho > 1$ indicates the target policy considers an action more likely than the behavior policy does. The Retrace coefficient is $c$:
+\[\log \rho_t = \log \pi (a_t^\mu, \mid s_t) - \log \mu (a_t^\mu \mid s_t) \quad \rightarrow \quad \rho_t = \frac{\pi(a_t^\mu \mid s_t)}{\mu (a_t^\mu \mid s_t)}
+\]
+\[
+c_t = \lambda \min(1,\rho_t) = \lambda \min \left(1, \frac{\pi(a_t^\mu \mid s_t)}{\mu (a_t^\mu \mid s_t)}\right) \quad \text{for } t \in [t+1:K-1], a_t^\mu \in \mu(s_t)
+\]
+
+Where $\mu(a_t \mid s_t)$ denote the action probability stored in the buffer - the action probability at the time of action selection by the behavior policy. Note that only coefficients $[c_{t+1}, c_{t+2}..c_{K-1}$ exist because the condition is that $c_t$ has already been taken,, and the assessment is whether subsequent actions $a_{t+1}$ is representative of the target policy. The last state K is used for bootstrapping, so no trajectory correction is associated with its action.\\
+Evaluate the actions $a_0, a_1, .. a_k$ from the sequence (the actual replay actions generated by $\mu$) with the target critic: 
+\[
+Q_{w'}(s_k, a_k^\mu)
+\]
+Finally, the critic loss is
+\[
+\mathcal{L}_Q= \frac{1}{B}\sum_{b=1}^B \frac{1}{K} \sum_{t=0}^{K-1}\frac{1}{2}(Q^{ret}_t - Q_w(s_t, a_t))^2
+\]
+
+In the case of distributional retrace, define operation $(b_{r,\gamma)_\#} $ as the function $b_{r,\gamma}(z) = r + \gamma z$, and for a distributional critic, $\mathcal{T} Z_{w'}(s_t, a_t) = \mathbb{E}\left[ (b_{R_0, \gamma})_\# Z_{w'}(s_{t+1},a_{t+1})\right]$
+\\
+At
+\begin{align*}
+\mathcal{T}Z_{w'}(s_t, a_t) &= 
+Z_{w'}(s_t, a_t) + \mathbb{E}_\mu \left[\sum_{t=0}^\infty c_{1:t} \left((b_{G_{0:t},\gamma^{t+1}})_\# Z_{w'}(s_{t+1},a_{t+1}^\pi)-(b_{G_{0:t-1, \gamma^t}})_\# Z_{w'}(s_t, a_t^\mu)\right)\right]
+\\
+&= Z_{w'}(s_t, a_t) + \mathbb{E}_\mu \left[\sum_{t=0}^\infty c_{1:t} \tilde{\Delta}_{0:t}^\pi \right]
+\end{align*}
+Where $\tilde{\Delta}_{0:t}^\pi =(b_{G_{0:t-1,\gamma^t}})_\# \Delta_t^\pi$
+In contrast, for valued-based retrace, 
+\[
+Q_t^{ret} = Q_{w',t}+\mathbb{E}_\mu \left[\sum_{t=0}^\infty
+c_{1:t}\gamma^t \delta_t^\pi \right] = Q_{w',t}+\mathbb{E}_\mu
+\left[\sum_{t=0}^\infty
+c_{1:t} \tilde \delta_t^\pi \right] \]
+\[
+\tilde \delta_t^\pi=\gamma^t \delta_t^\pi = \gamma^t\left(R_t + \gamma Q_{w'}(s_{t+1}, a_{t+1}^\pi) - Q_{w'}(s_t, a_t)\right) =
+\]
+\end{minorsection}
+\subsubsection{Distributional Critic Update}
+\begin{minorsection}{Target Construction}
+During training, a target critic distribution is built by first sampling $N$ next actions from the target policy and clipping
+\[a^{m}_{t+n} \sim \pi_{\theta'} (\cdot \mid s_{t+n}), \qquad m = 1, \dots, N \quad \rightarrow \quad a^{m}_{t+n} = \text{clip}(a_{\text{high}},a_{\text{high}})
+ \]
+Then evaluate each $(s_{t+n}, a_{t+n})$ with the target critic to obtain a distribution for every sampled action:
+\[
+Z_{w'}^{(m)} (s_{t+n}, a_{t+n}^{(m)}), \quad \text{represented by pairs of  }{(z_j, p_j)}_{j=1}^k
+\]
+Where $z_j$ is the return value represented by atom $j$, and $p_j$ is the probability mass attached to that atom. Logit $ l_{b,j}^{(m)}$ is simply an unconstrained parametrization of each probability mass $p$. 
+Normalize logits across all atoms of each distribution and convert into log probabilities, then compute the average logits across $N$ sampled actions for the same state $b$ and atom $j$:
+\[ \operatorname{log}p_{b,j}^{(m)} = \operatorname{log-softmax}_j(l_{b,j}^{(m)})=\operatorname{log}(\frac{e^{l_{b,j}^{(m)}}}{\sum_i e^{l_{b,i}^{(m)}}})\]
+\[
+ \bar l_{b,j} = \operatorname{log-sum-exp}(p_{b,j}^{(m)}) = \operatorname{log} ( \sum_{m=1}^N e^{p_{b,j}^{(m)}})
+\]
+Now, reconstruct an overall target critic distribution using the averaged logits $\bar l_{b,j}$ and the fixed atom values:
+\[
+Z_{w'}(s_{t+n}, a_{t+n})
+\]
+To construct the $Z_{w'}(s_t, a_t)$, two steps are followed:
+\begin{enumerate}
+\item \textbf{Bellman-shift the target distribution.}
+Starting from $Z_{w'}(s_{t+n}, a_{t+n})$, shift the return values of each atom $z_j$ of batch $b$ (while the probability masses remain attached to the shifted atoms):
+\[
+\hat z_{b,j} = R_b + \gamma D_b z_j
+= R_{t:t+n} + \gamma D_{t:t+n} z_j \qquad(z_{j},p_j) \longmapsto(\hat z_j, p_j)\]
+On a distributional level, the following is true for every batch sample $b$:
+\[
+\mathcal{T} Z_{w'}(s_t, a_t) = R_{t:t+n} + \gamma D_{t:t+n} Z_{w'}(s_{t+n}, a_{t+n}), 
+\]
+Each shifted distribution (target) is represented as $\quad (\hat z_j, p_j)_{j=1}^K$
+\item \textbf{Project the shifted distribution back onto the fixed atom support.} Because the shifted atoms don't generally lie on the fixed atom grid \(\{z_i\}_{i=0}^{K-1}\), and the online critic can only output probabilities on this grid, an \(L_2\) projection is applied to map the shifted Bellman target distribution back onto the fixed grid. To do so, each shifted atom is first clipped to the range of the fixed support:
+\[ \hat z_{b,j} = \text{clip}
+    ( \hat z_{b,j},v_{\min},v_{\max})
+\]
+The projection then distributes the probability mass \(p_j(S_{t+1}, A'; \bar w)\) of each shifted atom \(\hat z_j\) to the nearby fixed atoms \(z_l\), \(z_{r}\), etc, based on their linear distance to \(\hat z_j\). Below, \(m_l,m_r\) are the probability masses attached to neighboring fixed atoms:
+\[
+m_l = m_l + p_j \frac{z_r - \hat z_j}{\Delta z}
+\]
+\[
+m_r = m_r + p_j (\frac{\hat z_j-z_l}{\Delta z})
+\]
+This assumes the shifted atom lands between two fixed atoms: \(z_l \leq \hat z_j \leq z_r\), and this splits \(p_j\),  attached to \(\hat z_j\), between the probability mass of neighboring fixed atom supports. The resulting projected Bellman target distribution is 
+\[ \Pi_C \mathcal{T}\eta_{\bar w}(S_t,A_t) = \sum_{i=0}^{K-1} m_i\delta_{z_i} =Z_{w'}(s_{t}, a_{t})
+\]
+\end{enumerate}
+\end{minorsection}
+\begin{minorsection}{Critic Loss}
+Obtain online critic distribution by passing $(s_t, a_t)$ through the online critic:
+\[
+Z_w(s_t,a_{t})
+\]
+Compute critic loss and average across the batch
+\[
+L_Q = ...
+\]
+\[
+\bar L_Q = \frac{1}{B}\sum_{b=1}^B L_{Q,b}
+\]
+\end{minorsection}
+
+\begin{minorsection}{Transition Handling} In a terminal transition, $(s_t, a_t, s_{t+1}, d_t)$ will have $s_{t+1}$ as a terminal state and $d_t =$ true, $valid =$ true. The transition following this, $(s_{t+1}, a_{t+1}, s_{reset}, d_t)$, marks the reset transition for going from the terminal state of an episode to a new, reset state that marks the beginning of a new episode. Even though this is stored in the buffer, it should not be selected when sampling transitions. If an agent uses this transition during training, it would be learning that terminal states could transition into new episodes, which would be incorrect. Thus, these boundary transitions are filtered out during sample time, redrawing only valid transitions until the specified batch size is met. 
+\end{minorsection}
+\subsubsection{Replay Ratio Training Scheduler}
+\begin{minorsection}{}The Update-to-Date (UTD) Ratio is the number of gradient update steps the agent performs for every new environment interaction step. $UTD = \frac{\text{Gradient Steps}}{\text{Environment Step}}$
+Samples Per Insert is the number of samples the agent takes from replay for every transition inserted into replay. $SPI = \frac{\# \text{ Samples taken from replay}}{\text{Each new transition inserted into replay}}$. The two relates by:
+\[
+SPI =\frac{\text{UTD} \times\text{batch size}}{\text{number of environments}} = \frac{\#\text{ gradient steps}}{\text{environment step}} \times \frac{\text{batch size}}{\text{number of environments}}\] 
+For the crane environment, this is set as: $32 \times \frac{512}{2048} = 8\text{ replay samples per 1 insertion}$, since there are 2048 environments running parallel, and batch size is 512. 
+\\
+For the ant environment, setting this SPI =  32 meant $32 = \frac{1}{16}\frac{512}{1}$, $UTD = \frac{1}{16}$.
+If instead, have $SPI = 1536, \text{batch size} =512$, then $UTD = 3$. This was found to have good training performance in both sim1 and continual learning.
+\end{minorsection}
+\subsubsection{Target Policy Action Sampling}
+\begin{minorsection}{}
+The same set of $N$ actions sampled from the target policy, $a_{n,b} \sim \pi_{\theta'}(\cdot \mid s_{b,t+1})$ is used as the bootstrap value for target construction, and as the discrete action values used to construct nonparametric $q(s,a)$ in the E-step. 
+\begin{lstlisting}[language=Python]
+target_policy = self.actor_target.forward(s_t)
+sampled_actions = target_policy.sample((N,))
+
+sampled_q_t_distribution = self.target_critic(tiled_states,flat_actions,)
+
+q_values = sampled_q_t_distribution.mean().reshape(N, B)
+\end{lstlisting}
+\end{minorsection}
+\subsubsection{Target Network Updates}
+\begin{minorsection}{}
+Target policy and target critics are updated using a learner step counter - representing the number of gradient optimization steps. Periodically, the online actor and online critic's weights and biases are directly copied into the target. This update period is currently set to 100 learner steps.
+\begin{lstlisting}[language=Python]
+if self.learner_step % self.target_policy_update_period == 0:
+    self.actor_target.load_state_dict(self.actor.state_dict())
+
+if self.learner_step % self.target_critic_update_period == 0:
+    self.target_critic.load_state_dict(self.critic.state_dict())
+
+self.learner_step += 1
+\end{lstlisting}
+\end{minorsection}
+\subsubsection{Action Penalization}
+\begin{minorsection}{}
+In the E step, ordinarily, weights for updating the actor is computed as:
+\[
+w_{n,b}^Q = \operatorname{stop-grad} [\operatorname{softmax}(Q_{n,b}/\eta)]
+= \frac{\text{exp}(Q_{n,b}/\eta)}{\sum_{n=1}^N \text{exp}(Q_{n,b}/\eta)}
+\]
+But in the case of action penalization, another set of weights are constructed by
+\[
+w_{n,b}^P = \operatorname{stop-grad} [\operatorname{softmax}(c(a_{n,b})/\eta_P]
+    = \frac{\text{exp} (c(a_{n,b})/\eta_P)}{\sum_{n=1}^N \text{exp}(c(a_{n,b})/\eta_P)}
+\]
+In implementing this, an additional dual variable $\log n_p$ is initialized. This is the action-penalty temperature, which controls how strongly valid and invalid actions are distinguished, with smaller $\eta_P$ indicating that the penalty weights $w^P$ penalizes strongly on invalid actions. 
+\[
+\eta_P = \text{softplus}(\text{log} \eta_P) + 10^{-8}
+\]
+To compute this, $d(a_n)$ is computed for every action dimension of every sampled action. Its norm is then taken to obtain one scalar cost per action:
+\[
+d(a_n) = a_n - \text{clip}(a_n, -1, 1)
+\]
+\[
+c(a_n) = - \Vert a_n - \text{clip}(a_n, -1, 1) \Vert_2 =- \sqrt{\sum_{n=1}^N [a_n - \text{clip}(a_n, -1, 1)]^2}
+\]
+Since the action is a vector, this 
+The final weights become
+\[
+w_{n,b} = w_{n,b}^Q + w_{n,b}^P
+\]
+And the dual variable loss:
+\[
+\mathcal{L}_{dual}=\\\mathcal{L}_{\alpha_\mu} + \mathcal{L}_{\alpha_\sigma}  +\mathcal{L}_{\eta_Q} +\mathcal{L}_{\eta_P} 
+\]
+\textcolor{red}{Did acme intend for a quadratic loss? }
+\end{minorsection}
+\subsubsection{Action Clipping} 
+With the implementation of action penalization, the clipping of actions from the actor output is removed from the algorithm, and the action clipping is added to the critic input: Thus, the only times the action is clipped are: 1. Before it enters the critic. 2. When it is physically executed in the environment. This means the unclipped actions are stored in the replay buffer, and that the policy itself is not aware the true action is being clipped upon execution.
+
+\subsubsection{Crane Metrics}
+$N$ = number of parallel environments = 2048
+Position error: $e = p_{\text{payload bottom}} - p_{\text{target}} \qquad p_{\text{norm}} = \frac{1}{N} \sum_{n=1}^N \sqrt{e_x^2 + e_y^2 + e_z^2} $, units in meters. 
+
+Notes on original algorithm:
+\[
+c_t = \min (1, \rho_t)
+\]
+Copy parameters of $Q_w$ into $Q_{w'}$ after every M-step.
+
+Secondly, sum up the KL penalty across all action dimensions, before computing the loss 
+
+```latex
+\begin{table*}[t]
+\centering
+\scriptsize
+\caption{Parameters for each algorithm tested for each experiment setup.}
+\label{tab:environment_parameters}
+\begin{tabular}{lccccp{3cm}}
+\toprule
+\textbf{Parameter} & \textbf{Crane} & \textbf{Open Ant} & \textbf{Swimmer} & \textbf{Mini Pi} & \textbf{Comment} \\
+\midrule
+
+\multicolumn{6}{l}{\textit{Shared}} \\
+Discount factor $\gamma$            & 0.99             & 0.92             & 0.9999           & 0.99             & \\
+Policy step size                    & $3\times10^{-4}$ & $3\times10^{-4}$ & $3\times10^{-4}$ & $3\times10^{-4}$ & \\
+
+\midrule
+\multicolumn{6}{l}{
+\textcolor{mpocolor}{MPO} /
+\textcolor{dmpocolor}{DMPO}
+} \\
+Batch size                          & 512              & 512              & --               & --               & \\
+Critic step size                    & $10^{-3}$        & $10^{-3}$        & --               & --               & \\
+$\epsilon_\eta$                     & 0.1              & 0.1              & --               & --               & \\
+$\epsilon_{\mu\text{-KL}}$          & 0.0025           & 0.0025           & --               & --               & \\
+$\epsilon_{\sigma\text{-KL}}$       & $10^{-6}$        & $10^{-6}$        & --               & --               & \\
+Number of sampled actions           & 64               & 64               & --               & --               & \\
+Dual learning rate                  & $10^{-3}$        & $10^{-3}$        & --               & --               & \\
+TD horizon                          & 5                & 5                & --               & --               & \\
+Target policy update period         & 100              & 100              & --               & --               & \\
+Target critic update period         & 100              & 100              & --               & --               & \\
+$V_{\min}$                          & $-500$           & $-500$           & --               & --               & C51 critic only \\
+$V_{\max}$                          & $50$             & $50$             & --               & --               & C51 critic only \\
+Number of atoms                     & 101              & 101              & --               & --               & C51 critic only \\
+
+\midrule
+\multicolumn{6}{l}{
+\textcolor{qmpocolor}{Q-DMPO}
+} \\
+Batch size                          & --               & 512              & 256              & 256              & \\
+Critic step size                    & --               & $10^{-3}$        & $3\times10^{-4}$ & $3\times10^{-4}$ & \\
+$\epsilon_\eta$                     & --               & 0.1              & 0.1              & 0.1              & \\
+$\epsilon_{\mu\text{-KL}}$          & --               & 0.0025           & 0.01             & 0.01             & \\
+$\epsilon_{\sigma\text{-KL}}$       & --               & $10^{-6}$        & $10^{-6}$        & $10^{-6}$        & \\
+Number of sampled actions           & --               & 64               & 20               & 20               & \\
+Dual learning rate                  & --               & $10^{-3}$        & 0.01             & 0.01             & \\
+TD horizon                          & --               & 5                & 4                & 4                & \\
+Target policy update period         & --               & 100              & 100              & 100              & \\
+Target critic update period         & --               & 100              & 100              & 100              & \\
+Number of quantiles                 & --               & 201              & 201              & 201              & Quantile critic only \\
+Number of target actions            & --               & --               & 4                & 4                & Quantile critic only \\
+Quantile Huber parameter $\kappa$   & --               & --               & 1.0              & 1.0              & Quantile critic only \\
+
+\midrule
+\multicolumn{6}{l}{
+\textcolor{saccolor}{SAC}
+} \\
+Batch size                          & --               & 256              & 256              & 256              & \\
+Critic step size                    & --               & $10^{-3}$        & $10^{-3}$        & $10^{-3}$        & \\
+Entropy step size                   & --               & $10^{-3}$        & $10^{-3}$        & $10^{-3}$        & \\
+Entropy coefficient $\alpha$        & --               & Autotuned        & Autotuned        & Autotuned        & \\
+Warm-up                             & --               & 2000             & 5000             & 5000             & Environment steps \\
+Policy network update frequency     & --               & 2                & 2                & 2                & \\
+Target network update frequency     & --               & 1                & 1                & 1                & \\
+Target smoothing coefficient $\tau$ & --               & 0.005            & 0.005            & 0.005            & Polyak averaging \\
+
+\bottomrule
+\end{tabular}
+\end{table*}
+```
+\input{mpo}
+\input{mpo-retrace}
+\input{empo}
+\input{edmpo}
+\input{dmpo}
+
+\end{document}

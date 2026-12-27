@@ -1,0 +1,74 @@
+This is the base algorithm we will be expanding on. Implementation details can be found on the GitHub page. A certain amount of effort was put into code optimization for batched updates etc, but the core logic stays the same. In purple are additional ML and deep learning tricks that tend to help neural network (NN) convergence.
+
+\begin{algorithm}[H]
+\caption{Maximum a Posteriori Policy Optimization (MPO)}
+\begin{algorithmic}[1]
+\Input
+    \State Initialize replay memory buffer $\mathcal{D}$, $Q_\phi$ with random weights $\phi$ and target critic $Q_{\phi'}$ with $\phi' = \phi$, policy $\pi_\theta$ with random weights $\theta$ and target policy $\pi_{\theta'}$ with $\theta' = \theta$, dual temperature $\eta > 0$.
+    \State Parameters: $\epsilon_E$, $\epsilon_\mu$, $\epsilon_\Sigma$, batch size $B$, temporal difference horizon $n$, action samples $K$, Polyak rate $\tau$, $k_{\text{learn}}$.
+\EndInput
+\For{$k = 0,\ \text{max\_interactions}$}
+    \State Sample action $a_k \sim \pi_\theta(\cdot \mid s_k)$
+    \State Execute $a_k$, observe reward $r_{k}$ and next state $s_{k+1}$
+    \State Store transition $(s_k, a_k, r_{k}, s_{k+1})$ in the replay buffer $\mathcal{D}$
+    \If{$k \geq k_{\text{learn}}$}
+        \State Sample batch of $n$-step transitions $\left\{\left\{(s_{i,t}, a_{i,t}, r_{i,t+1}, s_{i,t+1},d_{i,t+1})\right\}_{t=k}^{k+n}\right\}_{i=1}^B$ from $\mathcal{D}$
+        \For {n\_updates}
+            \Statex \hspace{4.5em}\textbf{Critic update (Retrace $n$-step)}
+            \State For each $t = 0,\dots,n$, estimate the target-policy value at $s_{i,t}$:
+            \Statex \hspace{5.5em} sample $\{a^{(m)}_{i,t}\}_{m=1}^{M} \sim \pi_{\theta'}(\cdot \mid s_{i,t})$,
+            \Statex \hspace{5.5em} $V_{i,t} = \tfrac{1}{M}\sum_m Q_{\phi'}(s_{i,t}, a^{(m)}_{i,t})$
+            \State For each $t = 1,\dots,n$, compute truncated trace coefficients
+            \[
+                c_{i,t} = \lambda \,\min\!\Big(1,\ \exp\big(\log \pi_{\theta'}(a_{i,t}\mid s_{i,t}) - b_{i,t}\big)\Big)
+            \]
+            \State Initialize $G_{i,n} = Q_{\phi'}(s_{i,n}, a_{i,n})$
+            \For{$t = n-1$ \textbf{down to} $0$}
+                \[
+                    G_{i,t} = r_{i,t+1} + \gamma\,(1 - d_{i,t+1})\Big[\,V_{i,t+1}
+                              + c_{i,t+1}\big(G_{i,t+1} - Q_{\phi'}(s_{i,t+1}, a_{i,t+1})\big)\Big]
+                \]
+            \EndFor
+            \State Set target $y_i = \mathrm{sg}(G_{i,0})$ \Comment{stop-gradient}
+            \State Perform a gradient descent step on
+                   $\mathcal{L}_Q(\phi) = \tfrac{1}{B}\sum_i \big(Q_\phi(s_{i,0}, a_{i,0}) - y_i\big)^2$
+            \State Sample action $a'_i \sim \pi_{\theta'}(\cdot \mid s_{i,t+n+1})$ and set \textcolor{red}{TODO: importance sampling logic for n step TD}
+            \[
+                y_i = \begin{cases}
+                    r_i & \text{if } s'_i \text{ is terminal} \\
+                    r_i + \gamma\, Q_{\phi'}(s'_i, a'_i) & \text{otherwise}
+                \end{cases}
+            \]
+            \State Perform a gradient descent step on
+                   $\mathcal{L}_Q(\phi) = \tfrac{1}{B} \sum_i \bigl(Q_\phi(s_i, a_i) - y_i\bigr)^2$
+                \Statex \hspace{4.5em}\textbf{E-step}
+                \State Sample $K$ actions $a_{ij} \sim \pi_{\theta'}(\cdot \mid s_i)$ for $j = 1, \dots, K$
+                       and evaluate $q_{ij} = Q_\phi(mdes_i, a_{ij})$
+                \State Update $\eta$ by a few gradient steps on the convex dual
+                \[
+                    \mathcal{L}_\eta = \eta\, \epsilon_E
+                    + \eta\, \tfrac{1}{B} \sum_i \log \tfrac{1}{K} \sum_j \exp\!\left(\tfrac{q_{ij}}{\eta}\right)
+                \]
+                \State Compute per-sample weights
+                       $w_{ij} = \dfrac{\exp(q_{ij}/\eta)}{\sum_l \exp(q_{il}/\eta)}$
+                \Statex \hspace{4.5em}\textbf{M-step}
+                \State Compute decoupled KL terms $\mathrm{KL}_\mu$ and $\mathrm{KL}_\Sigma$
+                       between $\pi_{\theta'}$ and $\pi_\theta$
+                \State Set multipliers $\alpha_\mu = \max(0,\, \mathrm{KL}_\mu - \epsilon_\mu)$,
+                       $\alpha_\Sigma = \max(0,\, \mathrm{KL}_\Sigma - \epsilon_\Sigma)$
+                \State Perform a gradient descent step on the Lagrangian
+                \[
+                    \mathcal{L}_\pi(\theta) = -\tfrac{1}{B} \sum_{i,j} w_{ij} \log \pi_\theta(a_{ij} \mid s_i)
+                        + \alpha_\mu \bigl(\mathrm{KL}_\mu - \epsilon_\mu\bigr)
+                        + \alpha_\Sigma \bigl(\mathrm{KL}_\Sigma - \epsilon_\Sigma\bigr)
+                \]
+            \Statex \hspace{3.0em}\textbf{Target update}
+            \State $\phi' \leftarrow \tau\, \phi' + (1-\tau)\, \phi$
+            \If{$k \geq k_{\text{learn}} + k_{\pi}$}
+                \State $\theta' \leftarrow \tau\, \theta' + (1-\tau)\, \theta$
+            \EndIf
+        \EndFor
+    \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}

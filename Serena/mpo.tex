@@ -1,0 +1,195 @@
+
+\begin{algorithm}[H]
+\caption{Maximum a Posteriori Policy Optimization (MPO)}
+\begin{algorithmic}[1]
+\Input
+\State Batch size $B$,
+TD horizon $n$, number of sampled actions $N$, number of action dimensions $D$, discount $\gamma$,
+samples-per-insert $\rho$, target update periods $T_\pi,T_Q$,
+KL thresholds $\epsilon_E,\epsilon_\mu,\epsilon_\sigma, \epsilon_P$
+\State Initialize replay memory $\mathcal{M}$ to capacity $C$
+    \State Initialize critic $Q_w$ with weights $w$ and target critic $Q_{w'}$ with $w' = w$
+    \State Initialize policy $\pi_\theta$ with weights $\theta$ and target policy $\pi_{\theta'}$ with $\theta' = \theta$
+    \State Initialize dual parameters  $\operatorname{log}\eta_Q$, $\operatorname{log}\eta_P$,  $\operatorname{log}\alpha_\mu$, $\operatorname{log}\alpha_\sigma$
+    \State Initialize critic optimizer $\operatorname{Adam}_Q$, policy optimizer $\operatorname{Adam}_\pi$, dual optimizer $\operatorname{Adam}_{\mathrm{dual}}$.
+    \State Initialize environment and obtain initial state $s_0$. \State Begin tracking environment interaction step $k$, learner/gradient-update step $l$.
+\EndInput
+\For{$k = 0,\ \text{max\_interactions}$}
+    \State Stochastically sample action $a_k \sim \pi_\theta(\cdot \mid s_k)$
+    \State Execute $a_k$, observe reward $r_{k}$ and next state $s_{k+1}$
+    \State Store transition $(s_k, a_k, r_{k}, s_{k+1})$ in $\mathcal{M}$. 
+\Statex \hspace{1em}\textbf{1. Forward Pass: Critic estimation}
+    \If{$k \geq k_{\text{learn}}$}
+        \If{$\ell \bmod T_\pi = 0$}: Synchronize target policy parameters:
+        $\theta' \gets \theta$ 
+        \EndIf
+        \If{$\ell \bmod T_Q = 0$}: Synchronize target critic parameters:
+          $w' \gets w $       
+        \EndIf
+\State Sample a batch
+$\{(s_t,a_t,r_{t:t+m},d_{t:t+m},s_{t+m})\}_{b=1}^{B}$
+from $\mathcal{M}$
+        \State Sample $N$ next actions from the target policy:
+        \Statex \[
+        a^{n}_{t+m} \sim \pi_{\theta'} (\cdot \mid s_{t+m}), \qquad n = 1, \dots, N
+        \]
+        \State Evaluate each $(s_{t+m}, a_{t+m})$ with the target critic:  
+        $Q_{w'}^{(n)} (s_{t+m}, a_{t+m}^{(n)}) $
+        \State Compute the average Q-value across $N$ sampled actions for the same state $b$:
+        \Statex \[ \bar Q_{b,w'} (s_{t+m},a_{t+m}) =\frac{1}{N} \sum_{n=1}^N Q_{w'}^{(n)} (s_{t+m}, a_{t+m}^{(n)})\]
+        \State Construct the n-step TD target: 
+        \[  y_b =R_{t:t+m,b} + \gamma D_{t:t+m,b} \bar{Q}_{b,w'}(s_{t:t+m}, a_{t:t+m})\]
+        \State Evaluate the replay-buffer action $a_t$ at $s_t$ using the online critic to obtain
+        $Q_w(s_t,a_{t})$
+        \State Compute the temporal difference error and critic loss, then average across batch:  \[
+    \mathcal{\bar L}_Q = \frac{1}{B} \sum_{b=1}^B\frac{1}{2} \delta_b^2 = \frac{1}{B} \sum_{b=1}^B\frac{1}{2} [y_b - Q_w(s_{t,b}, a_{t,b})]^2 \]
+\hspace{1em}\textbf{2. Forward Pass: E-Step and M-step}
+\State Obtain the online and target policy distributions at $t+m$: 
+\[
+\pi_{\theta}(\cdot \mid s_{t+m}) \qquad \pi_{\theta'}(\cdot \mid s_{t+m})
+\]
+\State Create dual variables for each action dimension, clip them, and transform them
+\Statex \[\eta = \operatorname{softplus}[\operatorname{max}(\operatorname{log}\eta, -18)] + 10^{-8} \qquad \alpha_\mu = \operatorname{softplus}[\operatorname{max}(\operatorname{log}\alpha_\mu, -18)] + 10^{-8} \]
+\Statex \[ \alpha_\sigma = \operatorname{softplus}[\operatorname{max}(\operatorname{log}\alpha_\sigma, -18)] + 10^{-8}\]
+\algstore{mpoPartOne}
+\end{algorithmic}
+\end{algorithm}
+\begin{algorithm}[H]
+\caption{Maximum a Posteriori Policy Optimization (MPO) - Continued}
+\begin{algorithmic}[1]
+\algrestore{mpoPartOne}
+\State Find per-action Q-value importance weights ($\epsilon_E$ = KL constraint between $\pi_{\theta'}$ and $q(a\mid s)$): 
+\[
+w_{n,b}^Q = \operatorname{stop-grad} [\operatorname{softmax}(Q_{n,b}/\eta_Q)]
+= \frac{\text{exp}(Q_{n,b}/\eta_Q)}{\sum_{n=1}^N \text{exp}(Q_{n,b}/\eta_Q)}, \text{ where } Q_{n,b} = Q_{w',n,b} (s_{t+m}, a_{t+m})
+\]
+\State Compute Q-value temperature loss
+\[
+ L_{\eta_Q} = \eta_Q \epsilon_E + \eta_Q \mathbb{E}_{s \sim B} \left[ \log \mathbb{E}_{a \sim \pi_{\theta'}} \left[ \exp\left(\frac{Q_{n,b}}{\eta_Q}\right) \right] \right]
+= \eta_Q \left[\epsilon_E + \frac{1}{B}\sum_{b=1}^B \operatorname{log}\sum_{n=1}^N \text{exp}(Q_{n,b}/\eta_Q) - \operatorname{log}N \right]
+\]
+\If{\textbf{action\_penalization}}
+    \State Create dual variable for penalty temperature: 
+    $\eta_P = \text{softplus}[\max(\log\eta_P,-18)] + 10^{-8}$
+    \State Compute magnitude of out-of-bound action $d(a_n)$, and penalization cost $c(a_n)$:
+    \Statex \[d(a_n) = a_n - \text{clip}(a_n, a_\min, a_\max)\]
+    \Statex \[c(a_n) = - \Vert a_n - \text{clip}(a_n, -1, 1) \Vert_2 =- \sqrt{\sum_{n=1}^N [a_n - \text{clip}(a_n, -1, 1)]^2}
+\]
+    \State Compute normalized penalty weights and penalty temperature loss:
+\[w_{n,b}^P = \operatorname{stop-grad} [\operatorname{softmax}(c(a_{n,b})/\eta_P]
+    = \frac{\text{exp} (c(a_{n,b})/\eta_P)}{\sum_{n=1}^N \text{exp}(c(a_{n,b})/\eta_P)}
+\]
+\[
+ L_{\eta_P}
+= \eta_P \left[\epsilon_P + \frac{1}{B}\sum_{b=1}^B \operatorname{log}\sum_{n=1}^N \text{exp}(Q_{n,b}/\eta_P) - \operatorname{log}N \right]
+\]
+\State Compute the total importance weights and total temperature loss
+\[
+w_{n,b} = w_{n,b}^Q + w_{n,b}^P \qquad
+\mathcal{L}_{\eta}=\mathcal{L}_{\eta_Q} +\mathcal{L}_{\eta_P} 
+\]
+\EndIf
+\State From $\pi_\theta (\cdot \mid s_{t+m})$ and $\pi_{\theta'} (\cdot \mid s_{t+m})$, obtain the Gaussian parameters $
+    \mu_\theta,\ \sigma_\theta,\ \mu_{\theta'},\ \sigma_{\theta'}
+    \in \mathbb{R}^{B \times D}$
+\State Construct two auxiliary diagonal Gaussian distributions over the full action vector:
+\Statex\[\text{To update $\mu$, $\sigma$ is fixed:} \quad \pi_{\theta,\mu}(\cdot \mid s_b)
+= \mathcal{N}
+(\mu_{\theta,b},
+\operatorname{diag}(\sigma_{\theta',b}^{2})).
+\]
+\Statex\[\text{To update $\sigma$, $\mu$ is fixed:} \quad \pi_{\theta,\sigma}(\cdot \mid s_b)
+=
+\mathcal{N}
+(
+\mu_{\theta',b},
+\operatorname{diag}(\sigma_{\theta,b}^{2})).
+\]
+\LongState{%
+Compute log-prob for the fixed $\mu$ and fixed $\sigma$ Gaussian by summing  across d action dimensions. Log prob is the probability density assigned by online policy to each sampled action. %
+}
+\[
+\operatorname{log} \pi_{\theta,\mu}(a_{n,b} \mid s_b) =-\frac{1}{2} \sum_{d =1}^D [(\frac{a_{n,b,d} - \mu_{\theta, b, d}}{\sigma_{\theta',b,d}})^2+\operatorname{log}(2\pi) + 2\operatorname{log}(\sigma_{\theta',b,d})]
+\]
+\[
+\operatorname{log} \pi_{\theta,\sigma}(a_{n,b} \mid s_b) =-\frac{1}{2} \sum_{d =1}^D [(\frac{a_{n,b,d} - \mu_{\theta', b, d}}{\sigma_{\theta,b,d}})^2+\operatorname{log}(2\pi) + 2\operatorname{log}(\sigma_{\theta,b,d})]
+\]
+\LongState{% 
+Compute the mean and standard deviation update loss. If action $a$ has a large $w$, then a small $\log \pi(a \mid s)$ would be strongly penalized in backpropagation. %
+}
+\[
+L_{\theta,\mu} = - \frac{1}{B}\sum_{b=1}^B \sum_{n=1}^N w_{n,b}  \operatorname{log} \pi_{\theta,\mu}(a_{b,d} \mid s_b)
+\qquad
+L_{\theta,\sigma} = - \frac{1}{B}\sum_{b=1}^B \sum_{n=1}^N w_{n,b}  \operatorname{log} \pi_{\theta,\sigma}(a_{b,d} \mid s_b)
+\]
+\algstore{mpoPartTwo}
+\end{algorithmic}
+\end{algorithm}
+\begin{algorithm}[H]
+\ContinuedFloat
+\caption{MPO (continued)}
+\begin{algorithmic}[1]
+\algrestore{mpoPartTwo}
+\LongState{% 
+For each action dimension, compute the decomposed KL, preventing $\pi$ online from shifting too far from $\pi$ target by isolating changes in $\mu$ and $\sigma$ separately. Then average across batch:%
+}
+\[KL_{\mu,b,d} = KL(\mathcal{N}(\mu_{\theta',b,d},\sigma^2_{\theta',b,d}) \mid\mid \mathcal{N}(\mu_{\theta,b,d},\sigma^2_{\theta',b,d})) \rightarrow
+\bar{KL}_{\mu,d} = \frac{1}{B}\sum_{b=1}^B KL_{\mu,b,d}
+\qquad
+\]
+\[
+KL_{\sigma,b,d} = KL(\mathcal{N}(\mu_{\theta',b,d},\sigma^2_{\theta',b,d}) \mid\mid \mathcal{N}(\mu_{\theta',b,d},\sigma^2_{\theta,b,d})) \rightarrow  \bar{KL}_{\sigma,d} = \frac{1}{B}\sum_{b=1}^B KL_{\sigma,b,d}
+\qquad
+\]  
+\State Compute KL-policy loss and dual loss. $\alpha$ controls how much KL restraints $\pi_\theta$ to change from $\pi_{\theta'}$:
+\Statex \[\text{Part of actor loss:}  \quad
+L_{KL_\mu}= \sum_{d=1}^D \alpha_{\mu,d}(\bar{KL}_{\mu,d})
+\qquad
+L_{KL_\sigma}= \sum_{d=1}^D \alpha_{\sigma,d}(\bar{KL}_{\sigma,d}) \]
+\Statex \[\text{Part of dual loss: }
+L_{\alpha_\mu} = \sum_{d=1}^D \alpha_{\mu,d} (\epsilon_\mu - stopgrad(\bar{KL}_{\mu,d})
+\quad
+L_{\alpha_\sigma} = \sum_{d=1}^D \alpha_{\sigma,d} (\epsilon_\sigma - stopgrad(\bar{KL}_{\sigma,d})
+\]
+\State Combine losses:
+\[L_{\text{policy}} = L_{\theta,\mu} +L_{\theta,\sigma}\ \]
+\[
+\mathcal{L}_{EM} = \mathcal{L}_{policy} + \mathcal{L}_{KL} + \mathcal{L}_{dual}=\mathcal{L}_{\theta,\mu} +\mathcal{L}_{\theta,\sigma} + \mathcal{L}_{KL_\mu} + \mathcal{L}_{KL_\sigma} + \mathcal{L}_{\alpha_\mu} + \mathcal{L}_{\alpha_\sigma} +
+\mathcal{L}_{\eta}
+\]
+\Statex \hspace{1em}\textbf{3. Backward Pass} 
+\State Compute gradients:
+\[g_Q = \nabla_w \mathcal{L}_Q. \qquad 
+ g_\pi=\nabla_\theta \mathcal{L}_{EM}. \qquad g_{dual}=\nabla_{\text{log}\eta,\text{log}\alpha_\mu,\text{log}\alpha_\sigma}\mathcal{L}_{EM}\]
+\State Clip critic and policy gradients:
+\[
+g_Q
+\leftarrow
+\operatorname{clip}_{40}(g_Q),
+\qquad
+g_{\pi}
+\leftarrow
+\operatorname{clip}_{40}(g_{\pi}).
+\]
+
+\State Apply Adam updates:
+\[
+\psi,w
+\leftarrow
+\operatorname{Adam}_{Q}
+(\psi,w;
+g_Q).
+\qquad
+\theta \leftarrow \operatorname{Adam}_{\pi}
+(\theta;g_{\pi}).\]
+\[
+\log \eta,\log \alpha_{\mu},\log \alpha_{\sigma}
+\leftarrow
+\operatorname{Adam}_{\mathrm{dual}}
+(\log \eta,\log \alpha_{\mu},\log \alpha_{\sigma};
+g_{\mathrm{dual}}).
+\]
+    \EndIf
+    \EndFor \\
+\end{algorithmic}
+\end{algorithm}
