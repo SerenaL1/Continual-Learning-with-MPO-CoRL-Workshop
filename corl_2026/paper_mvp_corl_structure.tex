@@ -127,6 +127,8 @@ However, the world in which robots operate is dynamic and too complex to anticip
 We empirically demonstrate how an off-policy actor-critic method such as Maximum a Posteriori Policy Optimization (MPO) enables a robot to learn in simulation and then not stop learning, but continue on hardware, allowing the policy to adapt to changes encountered in the real world. 
 We evaluate vanilla MPO, MPO with categorical (C51) critic, and propose Q-DMPO, which uses a quantile-regression critic and removes the need to specify return bounds.
 On Open Ant hardware and in simulation-to-simulation transfer on Open Ant, Swimmer-v5, HighTorque Mini Pi, and an electric crane, the MPO variants continues to learn despite altered environment dynamics, whereas Soft Actor-Critic degrades or collapses as the dynamics shift grows. We trace this ability to a specific component: the Gaussian prior in MPO's policy update, whose Fisher-weighted regularization matches the penalty of Elastic Weight Consolidation. These results suggest that the choice of algorithm, critic, and regularization can replace transfer-time heuristics in permitting real-world learning without performance collapse.
+
+\textcolor{blue}{\textit{This paper was presented at the CoRL 2026 Workshop on Continually Self-Improving Robots. Results and conclusions are preliminary.}}
 \end{abstract}
 
 % Two or three meaningful keywords should be added here
