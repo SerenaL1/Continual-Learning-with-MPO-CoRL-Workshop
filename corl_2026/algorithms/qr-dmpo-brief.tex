@@ -1,0 +1,47 @@
+% \documentclass{article}
+% \usepackage{amsmath, amssymb}
+% \usepackage{algorithm}
+% \usepackage{algpseudocode}
+% \usepackage{xcolor}
+
+% % grey comment style, like the QR-DQN figure
+% \newcommand{\LComment}[1]{\State \textcolor{gray}{\texttt{//} #1}}
+% \algrenewcommand\algorithmicrequire{\textbf{Require:}}
+
+% \begin{document}
+
+% \begin{algorithmic}[1]
+% \caption{MPO with Quantile-Regression Critic}
+% \label{alg:qr-mpo}
+\begin{algorithmic}[1]
+\Require $K, \kappa, N, M \le N, n, \epsilon, \epsilon_{\text{KL}}$
+\State Initialize critic $Z(s,a; \phi)$, policy $\pi(a|s,\boldsymbol{\theta})$, duals $\eta, \alpha$
+\State Targets $\phi' \gets \phi$, $\boldsymbol{\theta}' \gets \boldsymbol{\theta}$;
+\State Quantiles $\hat{\tau}_i = \frac{2i-1}{2K}$, $i = 1, \dots, K$
+\For{each environment step}
+    \State $a \sim \pi(\cdot|s,\boldsymbol{\theta})$; step env; add $(s, a, r, s', d)$ to replay $\mathcal{B}$
+    \For{$U$ updates}
+        \State every $T$ updates: $\boldsymbol{\theta}' \gets \boldsymbol{\theta}$, $\phi' \gets \phi$
+        \State sample $\{(s, a, R^{(n)}, \gamma_n, s')\} \sim $ $\mathcal{B}$ \Comment{TD (n)}
+        \State sample $a'_1, \dots, a'_N \sim \pi(\cdot|s'; \boldsymbol{\theta}')$ for each $s'$
+        \LComment{Distributional Bellman target (Sampling from $\pi_{\boldsymbol{\theta}'}$)}
+        \State $\mathcal{T}z_j^m \gets R^{(n)} + \gamma_n\, z_j(s', a'_m; \phi'), \quad m = 1, \dots, M, \ \forall j$
+        \LComment{Quantile regression loss}
+        \State $L(\phi) = \frac{1}{M} \sum_{m=1}^{M} \sum_{i=1}^{K} \mathbb{E}_j \big[ \rho^\kappa_{\hat{\tau}_i}\big(\mathcal{T}z_j^m - z_i(s,a;\phi)\big) \big]$
+        \LComment{E-step: $Q$ is the mean of the target quantiles}
+        \State $Q(s', a'_k) = \frac{1}{K} \sum_{j} z_{j}(s', a'_k;\phi'), \quad k = 1, \dots, N$
+        \State $w_k = \mathrm{softmax}_k\big(Q(s',a'_k)/\eta\big)$
+        \State $g(\eta) = \eta\epsilon + \eta\, \mathbb{E}_{s'}\big[\log \frac{1}{N}\sum_k \exp\big(Q(s', a'_k)/\eta\big)\big]$
+                \LComment{M-step}
+        \State $\overline{\mathrm{KL}}(\boldsymbol{\theta}) = \mathbb{E}_{s'}\big[\mathrm{KL}\big(\pi(\cdot|s';\boldsymbol{\theta}') \,\|\, \pi(\cdot|s';\boldsymbol{\theta})\big)\big]$
+        \State $L_\pi(\boldsymbol{\theta}) = -\mathbb{E}_{s'}\big[\sum_k w_k \log \pi(a'_k|s';\boldsymbol{\theta})\big] + \alpha\, \overline{\mathrm{KL}}(\boldsymbol{\theta})$
+        \State $L_\alpha(\alpha) = \alpha\big(\epsilon_{\text{KL}} - \overline{\mathrm{KL}}(\boldsymbol{\theta})\big)$
+    \EndFor
+\EndFor
+\end{algorithmic}
+\vspace{2pt}
+\footnotesize
+$\rho^\kappa_\tau(u) = |\tau - \mathbb{1}\{u<0\}|\, H_\kappa(u)$, \ $H_\kappa(u) = \tfrac{1}{2}u^2$ if $|u| \le \kappa$, else $\kappa(|u| - \tfrac{1}{2}\kappa)$.
+
+
+% \end{document}
