@@ -41,7 +41,6 @@
 }
 \definecolor{bluecolor}{RGB}{0,114,178}
 
-\definecolor{saccolor}{RGB}{230,159,0}    % #E69F00
 \definecolor{dmpocolor}{RGB}{204,121,167}  % #CC79A7
 \definecolor{mpocolor}{RGB}{0,114,178} 
 
@@ -125,10 +124,10 @@
 Robot policies are commonly trained in simulation and then deployed on hardware without further learning.
 Because simulators cannot capture the full complexity of the real world, these fixed policies often lose performance after deployment.
 We show empirically that Maximum a Posteriori Policy Optimization (MPO), an off-policy actor-critic algorithm, enables a robot to learn a policy in simulation and keep learning on hardware, so that the policy adapts to the dynamics it encounters in the real world.
-We evaluate standard MPO and MPO with a categorical (C51) critic, and propose Q-DMPO, a variant whose quantile-regression critic removes the need to specify return bounds.
+We evaluate standard MPO and MPO with a categorical (C51) critic, and propose Q-DMPO, a variant whose quantile-regression critic removes the need to specify return bounds like in C51-critic MPO.
 On Open Ant hardware and in sim-to-sim transfer on Open Ant, Swimmer-v5, HighTorque Mini Pi, and an electric crane, the MPO variants continue to learn under altered dynamics.
 
-\textcolor{blue}{\textit{This paper was presented at the CoRL 2026 Workshop on Continually Self-Improving Robots. Results and conclusions are preliminary.}}
+\textcolor{blue}{\textit{This paper was presented at the CoRL 2026 Workshop on Continually Self-Improving Robots and  Workshop on Robot Learning at Deployment. Results and conclusions are preliminary.}}
 \end{abstract}
 
 % Two or three meaningful keywords should be added here
@@ -166,7 +165,7 @@ Existing methods apply procedural fixes rather than architectural changes in the
 \paragraph{Contributions}
 We thus formulate simulation-to-online RL as learning continuously across changed environment dynamics with three requirements: sample efficiency, no transfer-learning heuristics, and no procedural or parameter change upon transfer, allowing Sim 1 networks and buffer to naturally adapt in the new environment. The contribution of this paper: 
 \begin{enumerate}
-    \item We implement multiple {\em Maximum a posteriori Policy Optimization} (MPO) variants and demonstrate continual learning across simulation and hardware settings, whereas Soft Actor-Critic (SAC)'s performance collapses once the dynamics have sufficiently changed (\Cref{fig:mpo_empo_sim}, \Cref{fig:swimmer_sim}, \Cref{fig:minipi-sim}). 
+    \item We implement multiple {\em Maximum a posteriori Policy Optimization} (MPO) variants and demonstrate continual learning across simulation and hardware settings (\Cref{fig:mpo_empo_sim}, \Cref{fig:swimmer_sim}, \Cref{fig:minipi-sim}). 
     \item We introduce {\em Quantile-DMPO}, a new MPO variant that learns a non-fixed return distribution via a quantile-regression critic, reducing the need to specify return bounds in the existing C51-critic MPO, and demonstrate its superior learning capabilities in continual learning (\Cref{fig:qdmpo-mpo-minipi-compare}, \Cref{fig:qdmpo-mpo-swimmer-compare}).
     \item We identify algorithmic architectures of MPO that are critical to continual learning under changed environment dynamics (\Cref{fig:implementation-and-alg-ablation}, \Cref{fig:architecture-mpo}).   
 \end{enumerate}
@@ -425,11 +424,9 @@ In this work, we estimate a distributional critic of this nature during the poli
 
 \section{Results} \label{sec:results}
 
-We show the results in simulation for the Open Ant (\Cref{sec:exp_open_ant_sim}) and an electric crane, the Swimmer, the HighTorque Mini Pi (Appendix \ref{appendix:extra_envs}), along with the hardware results for the Open Ant~\cite{lupu2026openant} for MPO and its distributional variants (\Cref{sec:open_ant_results_hardware}). We compare our results against SAC.
+We show the results in simulation for the Open Ant (\Cref{sec:exp_open_ant_sim}) and an electric crane, the Swimmer, the HighTorque Mini Pi (Appendix \ref{appendix:extra_envs}), along with the hardware results for the Open Ant~\cite{lupu2026openant} for MPO and its distributional variants (\Cref{sec:open_ant_results_hardware}).
 The implementation details  are in Appendix~\ref{sec:implementation_details}.
-\textbf{Color scheme:} Throughout the results, plots corresponding to 
-SAC are colored \textcolor{saccolor}{\rule[0.5ex]{0.5cm}{2pt}},
-to
+\textbf{Color scheme:} Throughout the results, plots corresponding to
 DMPO are \textcolor{dmpocolor}{\rule[0.5ex]{0.5cm}{2pt}},
 to
 MPO are \textcolor{mpocolor}{\rule[0.5ex]{0.5cm}{2pt}},
@@ -459,12 +456,12 @@ For each algorithm, we selected an agent after 80~min of simulation time, and lo
 same task with
 the parameters of~\Cref{tab:environment_parameters}. We ran each algorithm five times for 80~minutes.
 
-All methods achieved lower average reward when transfered to hardware. After 80~min on hardware, the reward per second was $11.74 \pm 0.33$~[cm/s] for \textcolor{dmpocolor}{DMPO}, $10.41 \pm 1.23$~[cm/s] for \textcolor{saccolor}{SAC}, and $9.99 \pm 1.20$~[cm/s] for \textcolor{mpocolor}{MPO}.
-These values are 34\% (\textcolor{dmpocolor}{DMPO}), 42\% (\textcolor{mpocolor}{MPO}), and 47\% (\textcolor{saccolor}{SAC}) below the reward each method reached at the end of its own simulation. \textcolor{dmpocolor}{DMPO} ended with the highest reward value and with the smallest spread.
+Both methods achieved lower average reward when transferred to hardware. After 80~min on hardware, the reward per second was $11.74 \pm 0.33$~[cm/s] for \textcolor{dmpocolor}{DMPO} and $9.99 \pm 1.20$~[cm/s] for \textcolor{mpocolor}{MPO}.
+These values are 34\% (\textcolor{dmpocolor}{DMPO}) and 42\% (\textcolor{mpocolor}{MPO}) below the reward each method reached at the end of its own simulation. \textcolor{dmpocolor}{DMPO} ended with the highest reward value and with the smallest spread.
 
 \begin{figure}
     \centering
-    \includegraphics[width=0.8\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/hw_mean_iqr.pdf}
+    \includegraphics[width=0.5\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/hw_mean_iqr.pdf}
     \caption{(Hardware Results) Continuing to learn on Open Ant~\cite{lupu2026openant} from sim-trained policy. Mean average reward across 5 seeds with the shaded envelope representing the 25th--75th percentile (IQR).}
     \label{fig:hw_all}
 \end{figure}
@@ -484,7 +481,6 @@ These values are 34\% (\textcolor{dmpocolor}{DMPO}), 42\% (\textcolor{mpocolor}{
 \makecell[c]{\textbf{Start of Hardware}\\\textbf{(first 10 min) [cm/s]}} &
 \makecell[c]{\textbf{End of Hardware}\\\textbf{(last 10 min) [cm/s]}} \\
 \midrule
-\textcolor{saccolor}{SAC}   & $19.77 \pm 0.10$ & $15.57 \pm  0.55$             & $10.41 \pm 1.23$ \\
 \textcolor{mpocolor}{MPO}   & $17.26 \pm 0.41$ & $7.98 \pm 0.58$  & $9.99 \pm 1.20$ \\
 \textcolor{dmpocolor}{DMPO} & $17.83 \pm 0.41$ & $8.64 \pm 0.71$  & $11.74 \pm 0.33$ \\
 \bottomrule
@@ -494,7 +490,7 @@ These values are 34\% (\textcolor{dmpocolor}{DMPO}), 42\% (\textcolor{mpocolor}{
 These results suggest that \textcolor{mpocolor}{MPO} and its variants, with no modification and with
 the parameters used in simulation, can continue to learn on hardware from
 an agent that was first learned in simulation. 
-On hardware the performance of the \textcolor{mpocolor}{MPO} variants differ from \textcolor{saccolor}{SAC}, which performance decreases over time. We suspect that the bounded policy update of \textcolor{mpocolor}{MPO} contributes: the KL constraints limit how far the policy moves in one update, so an inaccurate critic misleads the policy only slowly, whereas the actor of  \textcolor{saccolor}{SAC} follows the gradient of the critic directly. 
+On hardware the reward of the \textcolor{mpocolor}{MPO} variants rose over the course of learning. We suspect that the bounded policy update of \textcolor{mpocolor}{MPO} contributes: the KL constraints limit how far the policy moves in one update, so an inaccurate critic misleads the policy only slowly. 
 With five runs per variant, these differences are trends, and longer runs with more seeds would show whether they persist. 
 Similar experiments as in the simulation case (\Cref{sec:exp_open_ant_sim}): learning from scratch and policy evaluation on hardware are work in progress.
 
@@ -504,8 +500,8 @@ Similar experiments as in the simulation case (\Cref{sec:exp_open_ant_sim}): lea
 
 \begin{wrapfigure}[21]{r}{0.35\columnwidth}
     \centering
-    \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/sim_ant_all_algos2.jpg}
-    \caption{(Simulation Results) Continuing to learn on the Open Ant~\cite{lupu2026openant} from Sim 1 to Sim 2 across three variants of the MPO algorithms and SAC (baseline), along with learning from scratch in Sim 2 and evaluation in Sim 2. For quantitative metrics, see~\Cref{tab:performance_metrics}.}
+    \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/sim_ant_all_algos2.jpg}
+    \caption{(Simulation Results) Continuing to learn on the Open Ant~\cite{lupu2026openant} from Sim 1 to Sim 2 across three variants of the MPO algorithms, along with learning from scratch in Sim 2 and evaluation in Sim 2. For quantitative metrics, see~\Cref{tab:performance_metrics}.}
     \label{fig:mpo_empo_sim}
 \end{wrapfigure}
 
@@ -528,12 +524,6 @@ Similar experiments as in the simulation case (\Cref{sec:exp_open_ant_sim}): lea
 
 % # Each algo: (display name, runs dir, run ids, color). Columns are positional Run 1..N.
 % ALGOS = [
-%     {
-%         "name": "SAC",
-%         "dir": os.path.join(SAC_BASE, "runs_hw_continue_learning"),
-%         "runs": [1, 2, 3, 4, 5],
-%         "color": OKABE_ITO["orange"],
-%     },
 %     {
 %         "name": "MPO",
 %         "dir": os.path.join(MPO_BASE, "runs_hw_mpo_dt12"),
@@ -559,21 +549,21 @@ Similar experiments as in the simulation case (\Cref{sec:exp_open_ant_sim}): lea
 We construct two environments with the same task: Sim 1 as the default in~\cite{lupu2026openant}, and Sim 2 (with altered properties (\Cref{tab:ant_sim12_differences})). or each algorithm, 30 seeds are run in Sim 1, and after 80 minutes (40,000 timesteps at step size of 0.12~[s]), the learned actor, critic, replay buffer, and optimizer states are loaded into Sim 2 for continued learning. We also tested each algorithm's performance in Sim 2 in evaluation mode with no learning, and each algorithm when learning from scratch in Sim 2. Figure~\ref{fig:mpo_empo_sim} and Table~\ref{tab:performance_metrics} demonstrates the following across all MPO variations:
 
 
-First, the final average reward achieves a higher value when  learning in Sim 2 with a Sim 1-learned prior, than when learning from scratch in the second simulation within the 80 minutes window. Second, the starting average reward value at the beginning of Sim 2 in the continual learning case is higher compared to the starting reward value when learning from scratch in the second simulation, as expected. Lastly, all variations of the MPO algorithm show an upward learning curve in Sim 2 learning, while the reward obtained by SAC in Sim 2 learning drops to zero at around 100 minutes.
+First, the final average reward achieves a higher value when  learning in Sim 2 with a Sim 1-learned prior, than when learning from scratch in the second simulation within the 80 minutes window. Second, the starting average reward value at the beginning of Sim 2 in the continual learning case is higher compared to the starting reward value when learning from scratch in the second simulation, as expected. Lastly, all variations of the MPO algorithm show an upward learning curve in Sim 2 learning.
 
-\Cref{fig:sim_10thpercentile_overlay} in Appendix~\ref{appendix:additional_results}  compares bottom 10th percentile of rewards at every time point in Sim 2. All variations of MPO attained a higher final reward than SAC.
+\Cref{fig:sim_10thpercentile_overlay} in Appendix~\ref{appendix:additional_results}  compares bottom 10th percentile of rewards at every time point in Sim 2.
 
-\paragraph{Swimmer and Mini Pi Results} We then tested Q-DMPO, the variant that demonstrated the highest reward in Sim 2 on the ant, and SAC, on the gymnasium Swimmer robot and the HighTorque MiniPi robot. We constructed 4 Sim 2 environments for each robot, each deviating more from Sim 1 by environment physical parameters ( ~\Cref{tab:swimmer_sim_differences}, ~\Cref{tab:minipi_sim_differences}). Rather than stopping Sim 1 at the same timestep, we ran a policy evaluation loop at each Sim 1 checkpoint, and stopped Sim 1 training once the averaged eval episode return reached 280 for Swimmer, and 2700 for MiniPi, such that the policies loaded into Sim 2 have roughly equal quality. 
+\paragraph{Swimmer and Mini Pi Results} We then tested Q-DMPO, the variant that demonstrated the highest reward in Sim 2 on the ant, on the gymnasium Swimmer robot and the HighTorque MiniPi robot. We constructed 4 Sim 2 environments for each robot, each deviating more from Sim 1 by environment physical parameters ( ~\Cref{tab:swimmer_sim_differences}, ~\Cref{tab:minipi_sim_differences}). Rather than stopping Sim 1 at the same timestep, we ran a policy evaluation loop at each Sim 1 checkpoint, and stopped Sim 1 training once the averaged eval episode return reached 280 for Swimmer, and 2700 for MiniPi, such that the policies loaded into Sim 2 have roughly equal quality. 
 
-On the Swimmer environment (Figure~\ref{fig:swimmer_sim}), Q-DMPO maintains a greater reward that is upwardly trended in most seeds, even in the most extreme case, when Sim 2 is 80\% different from Sim 1. In contrast, as Sim 2 becomes more different than Sim 1, four out of five seeds in SAC show a reward collapse in roughly the first 1000 minutes of Sim 2 training. We additionally compared Q-DMPO against MPO in the 80\% difference case, and~\Cref{fig:qdmpo-mpo-swimmer-compare} demonstrates the greater reward and stability of Q-DMPO in Sim 2.
+On the Swimmer environment (Figure~\ref{fig:swimmer_sim}), Q-DMPO maintains reward that is upwardly trended in most seeds, even in the most extreme case, when Sim 2 is 80\% different from Sim 1. We additionally compared Q-DMPO against MPO in the 80\% difference case, and~\Cref{fig:qdmpo-mpo-swimmer-compare} demonstrates the greater reward and stability of Q-DMPO in Sim 2.
 
-On Mini Pi (Figure~\ref{fig:minipi-sim}), 3 out of 4 seeds for SAC  show a much lower reward throughout continual learning training as Sim 2 deviates more from Sim 1: there is a large difference in reward earned between a 20\% difference Sim 2, and a 80\% Sim 2. In contrast, the reward gap between Sim 2 environments is must smaller for Q-DMPO, and the final reward in Sim 2 + 80\% is higher across all seeds in Q-DMPO. Q-DMPO is also compared against MPO in the 80\% difference case in~\Cref{fig:qdmpo-mpo-minipi-compare}
+On Mini Pi (Figure~\ref{fig:minipi-sim}), the reward gap between Sim 2 environments is small for Q-DMPO, and the final reward in Sim 2 + 80\% remains high across seeds. Q-DMPO is also compared against MPO in the 80\% difference case in~\Cref{fig:qdmpo-mpo-minipi-compare}
 \begin{figure}[h]
     \centering
     \begin{minipage}[t]{0.58\linewidth}
         \centering
-        \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/swimmer-sim2sim.jpg}
-        \caption{(Simulation Results) Comparison of average reward per second in Swimmer when continuing to learn in Sim 2 for SAC and Q-DMPO, across 5 seeds, when Sim 2 is 20, 40, 60, and 80\% different from Sim 1}
+        \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/swimmer-sim2sim.jpg}
+        \caption{(Simulation Results) Average reward per second in Swimmer when continuing to learn in Sim 2 for Q-DMPO, across 5 seeds, when Sim 2 is 20, 40, 60, and 80\% different from Sim 1}
         \label{fig:swimmer_sim}
     \end{minipage}\hfill
     \begin{minipage}[t]{0.38\linewidth}
@@ -587,7 +577,7 @@ On Mini Pi (Figure~\ref{fig:minipi-sim}), 3 out of 4 seeds for SAC  show a much 
     \centering
     \begin{minipage}[t]{0.58\linewidth}
         \centering
-        \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/minipi-sim2sim.jpg}
+        \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/minipi-sim2sim.jpg}
         \caption{Overlaid comparison of average reward per second in Swimmer for Q-DMPO and MPO, across 5 seeds, when Sim 2 is 80\% different from Sim 1}
         \label{fig:minipi-sim}
     \end{minipage}\hfill
@@ -635,8 +625,8 @@ We additionally tested only changing the regularization used in Sim 2, while sta
 Our experiments demonstrate that MPO and its variants can continue to learn after an environment transfer in three settings, not that it does so in general. Only the Open Ant experiments involve hardware, and the crane experiment is simulation-only with a single run, and altered update ration action selection upon transfer. Future work should repeat all simulations with more seeds, test on crane hardware, and ablate the type of regularization across more environments.
 
 \section{Conclusions}\label{sec:conclusions}
-This paper asks whether a robot can learn in simulation and then keep learning on hardware with the same algorithm, instead of relying on procedural fixes at transfer time. Our results suggest that MPO and its distributional variants can provide such learning. Under change of dynamics in simulation on the ant, the reward value of every MPO variant ended above both its frozen policy and the same algorithm learning from scratch, whereas the SAC reward fell below its frozen policy value. On the physical ant, the reward of the MPO variants rose, whereas that of SAC fell; the distributional critics ended with higher reward than scalar.
-On a simulated crane (Appendix \ref{app:crane-results}), DMPO reduced the mean squared tracking error of the payload by 43\% after moving to a second simulator with different dynamics, although this transfer run used a higher update ratio and took policy mean actions. On the simulated swimmer and HighTorque MiniPi, QMPO consistently learns, whereas SAC fails once Sim 2 is sufficiently different from Sim 1 (Appendix \ref{appendix:extra_envs}). Results on the Ant, Swimmer, and Mini Pi indicate that the choice of learning algorithm can make learning on hardware from a simulated model possible without changes to the procedure at the transfer.
+This paper asks whether a robot can learn in simulation and then keep learning on hardware with the same algorithm, instead of relying on procedural fixes at transfer time. Our results suggest that MPO and its distributional variants can provide such learning. Under change of dynamics in simulation on the ant, the reward value of every MPO variant ended above both its frozen policy and the same algorithm learning from scratch. On the physical ant, the reward of the MPO variants rose; the distributional critics ended with higher reward than scalar.
+On a simulated crane (Appendix \ref{app:crane-results}), DMPO reduced the mean squared tracking error of the payload by 43\% after moving to a second simulator with different dynamics, although this transfer run used a higher update ratio and took policy mean actions. On the simulated swimmer and HighTorque MiniPi, QMPO consistently learns (Appendix \ref{appendix:extra_envs}). Results on the Ant, Swimmer, and Mini Pi indicate that the choice of learning algorithm can make learning on hardware from a simulated model possible without changes to the procedure at the transfer.
 This paper additionally empirically identifies a component of MPO - the fisher information regularization - as being influential in controlling MPO's continual learning capability, which could inform future design decisions for RL algorithms. (Section~\ref{sec:limitations}).
 
 
@@ -789,19 +779,6 @@ Number of quantiles                 & --               & 201              & 201 
 Number of target actions            & --               & --               & 4                & 4                &  \\
 Quantile Huber parameter $\kappa$   & --               & --               & 1.0              & 1.0              & \\
 
-\midrule
-\multicolumn{6}{l}{
-\textcolor{saccolor}{SAC}
-} \\
-Batch size                          & --               & 256              & 256              & 256              & \\
-Critic step size                    & --               & $10^{-3}$        & $10^{-3}$        & $10^{-3}$        & \\
-Entropy step size                   & --               & $10^{-3}$        & $10^{-3}$        & $10^{-3}$        & \\
-Entropy coefficient $\alpha$        & --               & Autotuned        & Autotuned        & Autotuned        & \\
-Warm-up                             & --               & 2000             & 5000             & 5000             & Environment steps \\
-Policy network update frequency     & --               & 2                & 2                & 2                & \\
-Target network update frequency     & --               & 1                & 1                & 1                & \\
-Target smoothing coefficient $\tau$ & --               & 0.005            & 0.005            & 0.005            & Polyak averaging \\
-
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -810,8 +787,7 @@ Target smoothing coefficient $\tau$ & --               & 0.005            & 0.00
 For the Swimmer and High-Torque Mini Pi experiments, the Q-DMPO
 hyperparameters were based on the reference MPO
 configuration provided in DeepMind's Acme implementation~\cite{hoffman2020acme}.
-The SAC hyperparameters were based on the default
-continuous-action SAC configuration provided by CleanRL~\cite{huang2022cleanrl}. No additional hyperparameter tuning was done for either Q-DMPO or SAC.
+No additional hyperparameter tuning was done for Q-DMPO.
 \normalsize
 
 \cleardoublepage
@@ -884,13 +860,6 @@ Layer normalization is applied once, after the first linear layer, in both the a
 \makecell[c]{\textbf{Sim 2 [cm/s] }\\\textbf{Scratch}} \\
 \midrule
 
-\textcolor{saccolor}{SAC}
-& $-460.50$
-& $5.75 \pm 0.10$
-& $19.77 \pm 0.10$
-& $0.68 \pm 0.13$
-& $9.31 \pm 0.23$ \\
-
 \textcolor{mpocolor}{MPO}
 
 & $152.32$
@@ -921,7 +890,7 @@ Layer normalization is applied once, after the first linear layer, in both the a
 
 \begin{figure}[h]
     \centering
-    \includegraphics[width=0.7\linewidth]{paper_ieee_transactions_on_robot_learning/figures/ant-sim-10thpercentile.jpg}
+    \includegraphics[width=0.7\linewidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/ant-sim-10thpercentile.jpg}
     \caption{(Simulation Results) Comparison of average reward per second obtained when continuing to learn in Sim 2, and the bottom 10th percentile of reward per second when continuing to learn, across 30 seeds.}
     \label{fig:sim_10thpercentile_overlay}
 \end{figure}
@@ -1033,7 +1002,7 @@ Torso inertia [$\times 10^{-2}$ kg\,m$^2$]
 
 \section{Appendix - Parameter Optimization with Optuna}
 
-We used Optuna~\cite{akiba2019optuna} to tune 12 parameters for SAC and 21 for DMPO using its multivariate TPE sampler. Both searches started from 25 random trials.
+We used Optuna~\cite{akiba2019optuna} to tune 21 parameters for DMPO using its multivariate TPE sampler. The search started from 25 random trials.
 
 We trained each seed for 40{,}000 steps in a randomized Open Ant simulation. Every environment reset randomized the ant's mass (0.7 to 2.2$\times$ nominal), floor friction (0.45 to 0.9), and actuator time constant (0.08 to 0.45~s). We evaluated the final policy without exploration noise for 20 episodes in the default Open Ant simulation.
 
@@ -1046,15 +1015,15 @@ A trial scores the mean of its 3 seeds minus half their standard deviation:
 J_{\text{trial}} = \mu(J_{\text{seed}}) - 0.5\sigma(J_{\text{seed}}).
 \]
 
-The search stops trials early if their training reward drops below the 25th percentile. We kept the highest-scoring trial for each algorithm, where DMPO reached 22.5~cm/s (2.2~h per seed), and SAC reached 18.9~cm/s (0.3~h per seed).
+The search stops trials early if their training reward drops below the 25th percentile. We kept the highest-scoring trial, where DMPO reached 22.5~cm/s (2.2~h per seed).
 
-Retraining the best configurations on 30 new seeds for 50{,}000 steps shows DMPO learns faster and reaches a higher final reward (\Cref{fig:optuna_sac_vs_dmpo}). Every DMPO seed outperformed every SAC seed.
+Retraining the best configuration on 30 new seeds for 50{,}000 steps is shown in \Cref{fig:optuna_dmpo}.
 
 \begin{figure}[h]
     \centering
-    \includegraphics[width=0.8\linewidth]{paper_ieee_transactions_on_robot_learning/figures/sac_vs_dmpo_rewards.jpg}
-    \caption{Average reward per second of the optimized SAC and DMPO configurations, 30 seeds each. Each curve is a running average over the last 120~s of simulated time. Thin lines are individual seeds, while thick lines are medians. The shaded area represents the 25th–75th percentile range.}
-    \label{fig:optuna_sac_vs_dmpo}
+    \includegraphics[width=0.8\linewidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/dmpo_optuna_rewards.jpg}
+    \caption{Average reward per second of the optimized DMPO configuration, 30 seeds. Each curve is a running average over the last 120~s of simulated time. Thin lines are individual seeds, while thick lines are medians. The shaded area represents the 25th–75th percentile range.}
+    \label{fig:optuna_dmpo}
 \end{figure}
 
 \cleardoublepage
