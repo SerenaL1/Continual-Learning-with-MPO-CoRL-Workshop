@@ -1,5 +1,6 @@
 \documentclass{article}
 
+\usepackage[T1]{fontenc}
 
 % \usepackage[preprint]{corl_2026} % Use this for the initial submission.
 
@@ -22,6 +23,7 @@
 \usepackage{amsmath}
 \usepackage{amssymb}
 \usepackage{wrapfig}
+\usepackage{placeins}
 \usepackage{tabularx}
 \usepackage{amsmath, amssymb}
 \usepackage{algorithm}
@@ -498,14 +500,6 @@ Similar experiments as in the simulation case (\Cref{sec:exp_open_ant_sim}): lea
 
 \subsection{Open Ant, Swimmer, and HighTorque Mini Pi Results in Simulation}\label{sec:exp_open_ant_sim}
 
-\begin{wrapfigure}[21]{r}{0.35\columnwidth}
-    \centering
-    \includegraphics[width=\linewidth]{figures/arxiv_nosac/sim_ant_all_algos2.jpg}
-    \caption{(Simulation Results) Continuing to learn on the Open Ant~\cite{lupu2026openant} from Sim 1 to Sim 2 across three variants of the MPO algorithms, along with learning from scratch in Sim 2 and evaluation in Sim 2. For quantitative metrics, see~\Cref{tab:performance_metrics}.}
-    \label{fig:mpo_empo_sim}
-\end{wrapfigure}
-
-
 \paragraph{Open Ant}
 
 % Serena
@@ -553,12 +547,19 @@ First, the final average reward achieves a higher value when  learning in Sim 2 
 
 \Cref{fig:sim_10thpercentile_overlay} in Appendix~\ref{appendix:additional_results}  compares bottom 10th percentile of rewards at every time point in Sim 2.
 
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.85\linewidth]{figures/arxiv_nosac/sim_ant_all_algos2.jpg}
+    \caption{(Simulation Results) Continuing to learn on the Open Ant~\cite{lupu2026openant} from Sim 1 to Sim 2 across three variants of the MPO algorithms, along with learning from scratch in Sim 2 and evaluation in Sim 2. For quantitative metrics, see~\Cref{tab:performance_metrics}.}
+    \label{fig:mpo_empo_sim}
+\end{figure}
+
 \paragraph{Swimmer and Mini Pi Results} We then tested Q-DMPO, the variant that demonstrated the highest reward in Sim 2 on the ant, on the gymnasium Swimmer robot and the HighTorque MiniPi robot. We constructed 4 Sim 2 environments for each robot, each deviating more from Sim 1 by environment physical parameters ( ~\Cref{tab:swimmer_sim_differences}, ~\Cref{tab:minipi_sim_differences}). Rather than stopping Sim 1 at the same timestep, we ran a policy evaluation loop at each Sim 1 checkpoint, and stopped Sim 1 training once the averaged eval episode return reached 280 for Swimmer, and 2700 for MiniPi, such that the policies loaded into Sim 2 have roughly equal quality. 
 
 On the Swimmer environment (Figure~\ref{fig:swimmer_sim}), Q-DMPO maintains reward that is upwardly trended in most seeds, even in the most extreme case, when Sim 2 is 80\% different from Sim 1. We additionally compared Q-DMPO against MPO in the 80\% difference case, and~\Cref{fig:qdmpo-mpo-swimmer-compare} demonstrates the greater reward and stability of Q-DMPO in Sim 2.
 
 On Mini Pi (Figure~\ref{fig:minipi-sim}), the reward gap between Sim 2 environments is small for Q-DMPO, and the final reward in Sim 2 + 80\% remains high across seeds. Q-DMPO is also compared against MPO in the 80\% difference case in~\Cref{fig:qdmpo-mpo-minipi-compare}
-\begin{figure}[h]
+\begin{figure}[t]
     \centering
     \begin{minipage}[t]{0.58\linewidth}
         \centering
@@ -573,7 +574,7 @@ On Mini Pi (Figure~\ref{fig:minipi-sim}), the reward gap between Sim 2 environme
         \label{fig:qdmpo-mpo-swimmer-compare}
     \end{minipage}
 \end{figure}
-\begin{figure}[h]
+\begin{figure}[t]
     \centering
     \begin{minipage}[t]{0.58\linewidth}
         \centering
@@ -590,12 +591,6 @@ On Mini Pi (Figure~\ref{fig:minipi-sim}), the reward gap between Sim 2 environme
 \end{figure}
 
 
-\begin{wrapfigure}{R}{0.5\columnwidth}
-    \centering
-    \includegraphics[width=0.5\columnwidth]{corl_2026/figures/regularization-ant_v2.png}
-    \caption{(Ablation on the Choice of Regularization Across 5 Seeds in Sim 2 on MPO) A, B, C, represent Sim 2 being 20\%, 40\%, and 60\% different from Sim 1.}
-    \label{fig:architecture-mpo}
-\end{wrapfigure}
 \paragraph{Discussion}
 In formulating RL as an inference problem, a Gaussian prior term is placed in the policy improvement step of MPO. This prior follows a fisher-based regularization, \(p(\theta) \approx \mathcal{N}(\mu = \theta_i, \Sigma = \sigma^2 F^{-1}\)), which becomes 
 \[\log P(\theta) = -\frac{\lambda}{2}(\theta - \theta_i)^T F_{\theta_i}(\theta - \theta_i) = -\lambda D_{KL}(
@@ -612,13 +607,21 @@ We noticed that the Gaussian prior, before the approximation into a KL, is the s
 We additionally tested only changing the regularization used in Sim 2, while starting from the same Sim 1-trained policy that learned with the default KL-regularization. We constructed a 40\% and 60\% different Sim 2 environment (building on our existing Sim 2, see \cref{tab:ant_sim2_regularization_ablation}).
 \Cref{fig:architecture-mpo} shows that, as Sim 2 bcomes more different than Sim 1, the KL regularization performs better than L2 or no regularization, with the latter two demonstrating close to zero reward in the 60\% difference setting. Additionally, across 5 seeds, the L2 and no regularization experiments consistently have a greater variance in its reward curve, whereas the KL-regularized learning curves show more stability. 
 
-\begin{figure}
+\begin{figure}[t]
     \centering
-    \includegraphics[width=0.8\columnwidth]{corl_2026/figures/implementation-and-alg-ablation_v2.png}
+    \includegraphics[width=0.8\linewidth]{figures/regularization-ant.jpg}
+    \caption{(Ablation on the Choice of Regularization Across 5 Seeds in Sim 2 on MPO) A, B, C, represent Sim 2 being 20\%, 40\%, and 60\% different from Sim 1.}
+    \label{fig:architecture-mpo}
+\end{figure}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/implementation-and-alg-ablation.jpg}
     \caption{Ablation of implementation details from sim 1 to sim 2 (left), and of algorithmic architecture on MPO (right), across 5 seeds}
     \label{fig:implementation-and-alg-ablation}
 \end{figure}
 
+\FloatBarrier
 
 \section{Limitations and Potential Extensions}\label{sec:limitations}
 
@@ -664,14 +667,7 @@ In both simulators, the task was to keep the lower end of the payload on a targe
   \end{aligned}
   \label{eq:crane_reward}
 \end{equation}
-
-\begin{wrapfigure}{r}{0.5\columnwidth}
-    \centering
-    \includegraphics[width=0.5\columnwidth]{figures/DMPOcrane.png}
-    \caption{(Simulation Results) Learning in the CasADi model - Horizontal path of the bottom of the payload while \textcolor{dmpocolor}{DMPO} continued to learn. Time-ordered 50~[s] windows show error evolution. Blue is the figure-eight target, Colored path is the payload path. Note a frame mismatch which causes an offset in the x-direction.}
-    \label{fig:crane_paths}
-\end{wrapfigure}
- $\mathbf{e}\in\mathbb{R}^3$ is the position of the lower end of the payload relative to
+$\mathbf{e}\in\mathbb{R}^3$ is the position of the lower end of the payload relative to
 the target, $\boldsymbol{\omega}\in\mathbb{R}^3$ and $\mathbf{v}\in\mathbb{R}^3$ are the angular and linear
 velocities of the payload, $\mathbf{u}\in\mathbb{R}^3$ is the commanded slew, luff, and hoist
 velocity. $\dot{\mathbf{u}}\in\mathbb{R}^3$ is its rate of change.
@@ -683,17 +679,24 @@ The task is episodic. An episode lasts 20~s.
 
 The crane experiment validates whether a \textcolor{dmpocolor}{DMPO} agent learned in one simulator keeps improving under different dynamics. The agent learned in the MuJoCo/MJX model on randomized figure-eights (Section~\ref{subsubsec:crane_task}). We followed the same transfer procedure described previously into the CasADi model, but with two changes: We increased the number of gradient updates per environment transition from 0.0156 (one update per 64 transitions) to 0.125 (one per 8), and the agent acted with the policy mean rather than sampling from the policy. The agent continued to learn on a figure-eight for 57~minutes. We report the squared tracking error, the first term of~\eqref{eq:crane_reward}, averaged over 50~[s].
 
-\begin{wrapfigure}{r}{0.5\columnwidth}
-    \centering
-    \includegraphics[width=0.48\columnwidth]{figures/DMPOcrane_reward.jpg}
-    \caption{CasADi model - Squared tracking error of the payload with a moving average over 100~[s]; the pale band is the 4~[s]-smoothed error.}
-    \label{fig:crane_error}
-\end{wrapfigure}
-
 \textcolor{dmpocolor}{DMPO} kept improving the policy in the CasADi model, first by damping payload swing, then by reducing its offset from the target (Figures~\ref{fig:crane_paths} and~\ref{fig:crane_error}). During continued learning from 20--70~[s], the payload oscillated about its mean path, and the mean squared error was 0.075~[$\text{m}^2$]. By 800--850~s the oscillation had disappeared and the error was 0.062~[$\text{m}^2$], steadily dropping, and reaching 0.043~[$\text{m}^2$] at 3400--3449~[s]. Within each loop, the error was largest on the outer lobe of the figure-eight. This peak fell from about 0.15 to 0.09~[$\text{m}^2$], whereas the smallest error stayed near 0.02~[$\text{m}^2$]. The remaining offset (error) was potentially caused by a frame mismatch in Robot Operating System (ROS), which is still under investigation.
 
 These results suggest that \textcolor{dmpocolor}{DMPO} can keep improving a crane policy after a change in simulator dynamics. However, the evidence comes from a single run without an evaluation reference. The final error also remains large, with a mean squared error of 0.043~[$\text{m}^2$]. Longer runs and more
 seeds would show whether the error keeps decreasing.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.75\linewidth]{figures/DMPOcrane.png}
+    \caption{(Simulation Results) Learning in the CasADi model - Horizontal path of the bottom of the payload while \textcolor{dmpocolor}{DMPO} continued to learn. Time-ordered 50~[s] windows show error evolution. Blue is the figure-eight target, Colored path is the payload path. Note a frame mismatch which causes an offset in the x-direction.}
+    \label{fig:crane_paths}
+\end{figure}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.7\linewidth]{figures/DMPOcrane_reward.jpg}
+    \caption{CasADi model - Squared tracking error of the payload with a moving average over 100~[s]; the pale band is the 4~[s]-smoothed error.}
+    \label{fig:crane_error}
+\end{figure}
 \cleardoublepage
 
 \section{Appendix - Parameters}
