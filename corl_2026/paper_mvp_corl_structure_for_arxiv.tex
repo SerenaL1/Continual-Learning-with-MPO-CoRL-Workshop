@@ -153,7 +153,7 @@ Second, the value function might not translate well between simulation and hardw
 
 \begin{figure}[t]
     \centering
-    \includegraphics[width=1.0\linewidth]{paper_ieee_transactions_on_robot_learning/figures/first_figure.png}
+    \includegraphics[width=1.0\linewidth]{figures/first_figure.png}
     \caption{\textbf{Learning in simulation and continuing to learn on hardware.}
  Left: Algorithm structure. Middle Top: Open Ant~\cite{lupu2026openant} walks back and forth inside a circle. Middle Bottom: electric crane~\cite{das2026safepayloadtransfershipmounted} tracks target with payload. Right Top: HighTorque Mini Pi. Right Bottom: Gymnasium swimmer robot~\cite{towers2025gymnasiumstandardinterfacereinforcement}. The policy and value function are first learned in simulation and then on hardware starting from the simulation initialization.}
     \label{fig:overview}
@@ -384,7 +384,7 @@ However, some preliminary experiments showed that plain $\mathrm{TD}(n)$ (withou
 \captionof{algorithm}{MPO with Quantile-Regression Critic}\label{alg:qr-mpo}
 \vspace{2pt}\hrule\vspace{2pt}
 \small
-\input{paper_ieee_transactions_on_robot_learning/algorithms/qr-dmpo-brief}
+\input{algorithms/qr-dmpo-brief}
 \vspace{2pt}\hrule
 \end{minipage}
 \end{wrapfigure}
@@ -461,7 +461,7 @@ These values are 34\% (\textcolor{dmpocolor}{DMPO}) and 42\% (\textcolor{mpocolo
 
 \begin{figure}
     \centering
-    \includegraphics[width=0.5\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/hw_mean_iqr.pdf}
+    \includegraphics[width=0.5\columnwidth]{figures/arxiv_nosac/hw_mean_iqr.pdf}
     \caption{(Hardware Results) Continuing to learn on Open Ant~\cite{lupu2026openant} from sim-trained policy. Mean average reward across 5 seeds with the shaded envelope representing the 25th--75th percentile (IQR).}
     \label{fig:hw_all}
 \end{figure}
@@ -500,7 +500,7 @@ Similar experiments as in the simulation case (\Cref{sec:exp_open_ant_sim}): lea
 
 \begin{wrapfigure}[21]{r}{0.35\columnwidth}
     \centering
-    \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/sim_ant_all_algos2.jpg}
+    \includegraphics[width=\linewidth]{figures/arxiv_nosac/sim_ant_all_algos2.jpg}
     \caption{(Simulation Results) Continuing to learn on the Open Ant~\cite{lupu2026openant} from Sim 1 to Sim 2 across three variants of the MPO algorithms, along with learning from scratch in Sim 2 and evaluation in Sim 2. For quantitative metrics, see~\Cref{tab:performance_metrics}.}
     \label{fig:mpo_empo_sim}
 \end{wrapfigure}
@@ -562,13 +562,13 @@ On Mini Pi (Figure~\ref{fig:minipi-sim}), the reward gap between Sim 2 environme
     \centering
     \begin{minipage}[t]{0.58\linewidth}
         \centering
-        \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/swimmer-sim2sim.jpg}
+        \includegraphics[width=\linewidth]{figures/arxiv_nosac/swimmer-sim2sim.jpg}
         \caption{(Simulation Results) Average reward per second in Swimmer when continuing to learn in Sim 2 for Q-DMPO, across 5 seeds, when Sim 2 is 20, 40, 60, and 80\% different from Sim 1}
         \label{fig:swimmer_sim}
     \end{minipage}\hfill
     \begin{minipage}[t]{0.38\linewidth}
         \centering
-        \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/swimmer-qdmpo-vs-mpo.jpg}
+        \includegraphics[width=\linewidth]{figures/swimmer-qdmpo-vs-mpo.jpg}
         \caption{Overlaid comparison of average reward per second in Swimmer for Q-DMPO and MPO, across 5 seeds, when Sim 2 is 80\% different from Sim 1}
         \label{fig:qdmpo-mpo-swimmer-compare}
     \end{minipage}
@@ -577,13 +577,13 @@ On Mini Pi (Figure~\ref{fig:minipi-sim}), the reward gap between Sim 2 environme
     \centering
     \begin{minipage}[t]{0.58\linewidth}
         \centering
-        \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/minipi-sim2sim.jpg}
+        \includegraphics[width=\linewidth]{figures/arxiv_nosac/minipi-sim2sim.jpg}
         \caption{Overlaid comparison of average reward per second in Swimmer for Q-DMPO and MPO, across 5 seeds, when Sim 2 is 80\% different from Sim 1}
         \label{fig:minipi-sim}
     \end{minipage}\hfill
     \begin{minipage}[t]{0.38\linewidth}
         \centering
-        \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/minipi-qdmpo-vs-mpo.jpg}
+        \includegraphics[width=\linewidth]{figures/minipi-qdmpo-vs-mpo.jpg}
         \caption{Overlaid comparison of average reward per second in Mini Pi for Q-DMPO and MPO, when Sim 2 is 80\% different from Sim 1}
         \label{fig:qdmpo-mpo-minipi-compare}
     \end{minipage}
@@ -592,7 +592,7 @@ On Mini Pi (Figure~\ref{fig:minipi-sim}), the reward gap between Sim 2 environme
 
 \begin{wrapfigure}{R}{0.5\columnwidth}
     \centering
-    \includegraphics[width=0.5\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/regularization-ant.jpg}
+    \includegraphics[width=0.5\columnwidth]{figures/regularization-ant.jpg}
     \caption{(Ablation on the Choice of Regularization Across 5 Seeds in Sim 2 on MPO) A, B, C, represent Sim 2 being 20\%, 40\%, and 60\% different from Sim 1.}
     \label{fig:architecture-mpo}
 \end{wrapfigure}
@@ -614,7 +614,7 @@ We additionally tested only changing the regularization used in Sim 2, while sta
 
 \begin{figure}
     \centering
-    \includegraphics[width=0.8\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/implementation-and-alg-ablation.jpg}
+    \includegraphics[width=0.8\columnwidth]{figures/implementation-and-alg-ablation.jpg}
     \caption{Ablation of implementation details from sim 1 to sim 2 (left), and of algorithmic architecture on MPO (right), across 5 seeds}
     \label{fig:implementation-and-alg-ablation}
 \end{figure}
@@ -667,7 +667,7 @@ In both simulators, the task was to keep the lower end of the payload on a targe
 
 \begin{wrapfigure}{r}{0.5\columnwidth}
     \centering
-    \includegraphics[width=0.5\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/DMPOcrane.png}
+    \includegraphics[width=0.5\columnwidth]{figures/DMPOcrane.png}
     \caption{(Simulation Results) Learning in the CasADi model - Horizontal path of the bottom of the payload while \textcolor{dmpocolor}{DMPO} continued to learn. Time-ordered 50~[s] windows show error evolution. Blue is the figure-eight target, Colored path is the payload path. Note a frame mismatch which causes an offset in the x-direction.}
     \label{fig:crane_paths}
 \end{wrapfigure}
@@ -685,7 +685,7 @@ The crane experiment validates whether a \textcolor{dmpocolor}{DMPO} agent learn
 
 \begin{wrapfigure}{r}{0.5\columnwidth}
     \centering
-    \includegraphics[width=0.48\columnwidth]{paper_ieee_transactions_on_robot_learning/figures/DMPOcrane_reward.jpg}
+    \includegraphics[width=0.48\columnwidth]{figures/DMPOcrane_reward.jpg}
     \caption{CasADi model - Squared tracking error of the payload with a moving average over 100~[s]; the pale band is the 4~[s]-smoothed error.}
     \label{fig:crane_error}
 \end{wrapfigure}
@@ -890,7 +890,7 @@ Layer normalization is applied once, after the first linear layer, in both the a
 
 \begin{figure}[h]
     \centering
-    \includegraphics[width=0.7\linewidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/ant-sim-10thpercentile.jpg}
+    \includegraphics[width=0.7\linewidth]{figures/arxiv_nosac/ant-sim-10thpercentile.jpg}
     \caption{(Simulation Results) Comparison of average reward per second obtained when continuing to learn in Sim 2, and the bottom 10th percentile of reward per second when continuing to learn, across 30 seeds.}
     \label{fig:sim_10thpercentile_overlay}
 \end{figure}
@@ -898,7 +898,7 @@ Layer normalization is applied once, after the first linear layer, in both the a
 
 \begin{figure}[h]
     \centering
-    \includegraphics[width=\linewidth]{paper_ieee_transactions_on_robot_learning/figures/robots_back_and_forth.jpg}
+    \includegraphics[width=\linewidth]{figures/robots_back_and_forth.jpg}
     \caption{\textbf{Overhead snapshots during run-time learning from physical experience}. The {\color{cyan}cyan} circle represents the boundary where the reward direction (the {\color{blue}blue} arrow) changes direction if the Physical Ant exceeds it. In the first figure, the robot travels towards 11 o'clock. In the second figure, it approaches the boundary. In the third figure, the reward direction flips and in the last two figures, we see the ant traveling in the direction of the reward direction.}
     \label{fig:hardware_back_and_forth}
 \end{figure}
@@ -1021,7 +1021,7 @@ Retraining the best configuration on 30 new seeds for 50{,}000 steps is shown in
 
 \begin{figure}[h]
     \centering
-    \includegraphics[width=0.8\linewidth]{paper_ieee_transactions_on_robot_learning/figures/arxiv_nosac/dmpo_optuna_rewards.jpg}
+    \includegraphics[width=0.8\linewidth]{figures/arxiv_nosac/dmpo_optuna_rewards.jpg}
     \caption{Average reward per second of the optimized DMPO configuration, 30 seeds. Each curve is a running average over the last 120~s of simulated time. Thin lines are individual seeds, while thick lines are medians. The shaded area represents the 25th–75th percentile range.}
     \label{fig:optuna_dmpo}
 \end{figure}
@@ -1029,7 +1029,7 @@ Retraining the best configuration on 30 new seeds for 50{,}000 steps is shown in
 \cleardoublepage
 
 % \bibliographystyle{ieeetr}
-\bibliography{paper_ieee_transactions_on_robot_learning/references}
+\bibliography{references}
 
 
 
