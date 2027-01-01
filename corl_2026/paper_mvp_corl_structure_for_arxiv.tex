@@ -72,11 +72,11 @@
 
 
 \author{
-  Serena Liu$^{*}$ \\
+  Serena Liu \\
   Harvard University \\
   Jet Propulsion Laboratory, California Institute of Technology \\
   \And
-  Mathieu Decker$^{*}$ \\
+  Mathieu Decker \\
   Jet Propulsion Laboratory \\
   California Institute of Technology \\
   \And
@@ -134,7 +134,6 @@ On Open Ant hardware and in sim-to-sim transfer on Open Ant, Swimmer-v5, HighTor
 
 % Two or three meaningful keywords should be added here
 \keywords{continual reinforcement learning, Maximum a Posteriori Policy Optimization} 
-\blfootnote{$^{*}$Co-first authors.}
 \blfootnote{The research was carried out at the Jet Propulsion Laboratory, California Institute of Technology, under a contract with the National Aeronautics and Space Administration (80NM0018D0004).}
 %===============================================================================
 
@@ -157,7 +156,7 @@ Second, the value function might not translate well between simulation and hardw
 
 \begin{figure}[ht]
     \centering
-    \includegraphics[width=1.0\linewidth]{figures/first_figure.png}
+    \includegraphics[width=1.0\linewidth]{figures/first_figure_v2.png}
     \caption{\textbf{Learning in simulation and continuing to learn on hardware.}
  Left: learning pipeline. Simulation observations and rewards are stored in a replay buffer as they arrive, and that buffer is used to update the actor and critic. The learned weights and buffer are then loaded on hardware, and the same networks keep learning from real-world experience, with new real-world experiences added to the same buffer.
  Middle top: Open Ant~\cite{lupu2026openant} performs a continuing back-and-forth task inside a circle, in simulation and on hardware.
@@ -197,7 +196,7 @@ However, learning from scratch on a real robot is rarely practical~\cite{as2026w
 
 \paragraph{Learning on hardware from initialization in simulation}
 
-An approach to reduce hardware degradation while permitting learning adaptation to hardware is to learn a policy in simulation, then have the policy continue learning on hardware. Existing on-policy RL methods such as Proximal Policy Optimization (PPO) have demonstrated this capability, yet they are sample-inefficient, and their fine-tuning can require hours of hardware learning that risk damage~\cite{daneshmand2026slowrlsafelowrankadaptation}. Off-policy algorithms serve as a sample-efficient alternative capable of leveraging historical transitions during training, yet empirically, these simulation-trained policies often collapse once transferred to hardware. ~\cite{as2026whatmatters} proposed a recipe to modify the implementation details for off-policy Actor-Critic that involves tuning the replay buffer and actor-critic synchronization.
+An approach to reduce hardware degradation while permitting learning adaptation to hardware is to learn a policy in simulation, then have the policy continue learning on hardware. Existing on-policy RL methods such as Proximal Policy Optimization (PPO) have demonstrated this capability, yet they are sample-inefficient, and their fine-tuning can require hours of hardware learning that risk damage~\cite{daneshmand2026slowrlsafelowrankadaptation}. Off-policy algorithms serve as a sample-efficient alternative capable of leveraging historical transitions during training, yet, if the simulation-collected experiences have a dynamics mismatch with the hardware, simulation-trained policies can demonstrate instability once transferred to hardware. ~\cite{as2026whatmatters} proposed a recipe to modify the implementation details for off-policy Actor-Critic that involves tuning the replay buffer and actor-critic synchronization.
 
 \sorina{from reviewers: L85 "..these simulation-trained policies often collapse once transferred to hardware." - That is not accurate, SOTA algorithms can handle the sim-to-real gap pretty well.}
 
