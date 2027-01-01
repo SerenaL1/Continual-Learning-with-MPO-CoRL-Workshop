@@ -593,6 +593,28 @@ The latter suggests that a shorter discount horizon may be beneficial when first
 
 % \subsection{Meta-learning both the discount factor and $\lambda$ with multi-armed bandits}
 
+\section{Difference in Policy Learned under Different Discount Factors}
+We additionally designed a second Sim 2 environment, with a disc of ``mud'' of radius
+$0.10$ m at the center of the task circle (radius $0.30$ m). Whenever the center of the
+ant's body is inside the disc, apply a drag force of
+$\mathbf{F = -120 \times {v}}$ newtons, where $\mathbf{v}$ is the ant's velocity (in m/s) at that moment. This slows the ant down. 
+
+We defined progress as the distance traveled along the target direction. $\frac{\text{Progress}}{\text{Time}}$ m/s is equivalent to our definition of the average reward. In this second Sim2, for an idealized ant that walks in a straight line at $0.11$ m/s outside the mud and
+$0.025$ m/s inside, one crossing through the circle (where the ant passes the circle's center) takes
+\[\frac{0.4\,\text{m}}{0.11\,\text{m/s}} + \frac{0.2\,\text{m}}{0.025\,\text{m/s}} = 11.6 \text{s}\]  Where $0.4$m is outside the mud, and $0.2$m is inside the mud). This yields $0.60$ m of progress and an average reward of $\frac{0.6}{11.6} = 0.052$ m/s.
+If the ant instead takes a straight path tangent to the mud disc, a crossing takes $5.1$ s
+and yields roughly $0.53$ m of progress, which produces an average reward of $0.104$ m/s during that crossing.
+Thus, avoiding the mud roughly doubles the reward rate.
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.8\columnwidth]{rss2026/figures/157_mud_ants.png}
+    \caption{Mud ant .}
+    \label{fig:mud-sim2}
+\end{figure}
+
+
+
+
 
 \section{Discussion}
 
