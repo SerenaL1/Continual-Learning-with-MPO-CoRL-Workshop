@@ -1,6 +1,7 @@
 \documentclass{article}
 
 \usepackage[T1]{fontenc}
+\usepackage[dvipsnames]{xcolor}
 
 % \usepackage[preprint]{corl_2026} % Use this for the initial submission.
 
@@ -28,7 +29,6 @@
 \usepackage{amsmath, amssymb}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
-\usepackage{xcolor}
 \usepackage{caption}
 
 \newcommand{\LComment}[1]{\State \textcolor{gray}{\texttt{//} #1}}
@@ -72,11 +72,11 @@
 
 
 \author{
-  Serena Liu \\
+  Serena Liu$^{*}$ \\
   Harvard University \\
   Jet Propulsion Laboratory, California Institute of Technology \\
   \And
-  Mathieu Decker \\
+  Mathieu Decker$^{*}$ \\
   Jet Propulsion Laboratory \\
   California Institute of Technology \\
   \And
@@ -123,17 +123,18 @@
 %===============================================================================
 
 \begin{abstract}
-Robot policies are commonly trained in simulation and then deployed on hardware without further learning.
+Robot policies are commonly being learned in simulation and then deployed on hardware without further learning.
 Because simulators cannot capture the full complexity of the real world, these fixed policies often lose performance after deployment.
 We show empirically that Maximum a Posteriori Policy Optimization (MPO), an off-policy actor-critic algorithm, enables a robot to learn a policy in simulation and keep learning on hardware, so that the policy adapts to the dynamics it encounters in the real world.
-We evaluate standard MPO and MPO with a categorical (C51) critic, and propose Q-DMPO, a variant whose quantile-regression critic removes the need to specify return bounds like in C51-critic MPO.
+We evaluate standard MPO and MPO with a categorical (C51) critic, and propose Quantile-DMPO, a variant whose quantile-regression critic removes the need to specify return bounds like in C51-critic MPO.
 On Open Ant hardware and in sim-to-sim transfer on Open Ant, Swimmer-v5, HighTorque Mini Pi, and an electric crane, the MPO variants continue to learn under altered dynamics.
 
 \textcolor{blue}{\textit{This paper was presented at the CoRL 2026 Workshop on Continually Self-Improving Robots and  Workshop on Robot Learning at Deployment. Results and conclusions are preliminary.}}
 \end{abstract}
 
 % Two or three meaningful keywords should be added here
-\keywords{learning on hardware, learning in simulation, policy optimization} 
+\keywords{continual reinforcement learning, Maximum a Posteriori Policy Optimization} 
+\blfootnote{$^{*}$Co-first authors.}
 \blfootnote{The research was carried out at the Jet Propulsion Laboratory, California Institute of Technology, under a contract with the National Aeronautics and Space Administration (80NM0018D0004).}
 %===============================================================================
 
@@ -145,69 +146,60 @@ On Open Ant hardware and in sim-to-sim transfer on Open Ant, Swimmer-v5, HighTor
 % }
 Simulation has become one of the primary tools for learning policies for robotic tasks using reinforcement learning (RL), allowing learned policies to control systems from legged robots over rough terrain~\cite{Hwangbo_2019, Miki_2022}, flying racing drones~\cite{Kaufmann_2023}, operating excavator arms~\cite{Egli_2022} to stabilizing the mirrors of a gravitational wave observatory~\cite{doi:10.1126/science.adw1291}. 
 
+However, simulators cannot capture the physical world's full complexity and variability~\cite{javed2024big}. 
+Domain randomization attempts to narrow the gap by randomizing over simulation's model parameters, which yields policies that are robust to some change in the dynamics of any single simulated environment~\cite{tan2018simtoreal, openai_2019}. 
+Nevertheless, which parameters to randomize, and over what range, remains an open problem. In addition, policies, once deployed on hardware, usually stay frozen and suffer from degraded performance caused by the simulation-to-reality gap. 
 
-However, simulators cannot capture the physical world's full complexity and variability~\cite{javed2024big}. Domain randomization attempts to narrow the gap by randomizing over simulation's model parameters, which yield policies that are robust to some change in the dynamics of any single simulated environment~\cite{tan2018simtoreal, openai_2019}. Nevertheless, which parameters to randomize and over what range, remains an open-ended problem. In addition, policies, once deployed on hardware, usually stay frozen and suffer from degraded performance caused by the simulation to reality gap. 
-
-Recent work investigated using policies learned in simulation as an initialization for the policy that will then be adapted online on hardware~\cite{wu2025simlauncher, as2026whatmatters}. Continuing to adapt a simulation-initialized policy on hardware presents some difficulties.  
-For example, to speed up learning in simulation, the reward (and often times critic) use observations consisting of privileged information that would not be accessible on hardware, such as base velocity, contact forces and other quantities~\cite{Hwangbo_2019,Miki_2022}, making the network updates impossible in reality. 
-Second, the value function might not translate well between simulation and hardware. Under real dynamics and rewards, its estimate might drift from the ground truth, producing gradients that steer the policy away from its optimal value faster than the critic can uncover the correct dynamics ~\cite{as2026whatmatters, nikishin2022primacy}. 
+Recent work investigated using policies learned in simulation as an initialization for the policy that will then be adapted online on hardware~\cite{wu2025simlauncher, as2026whatmatters}. Continuing to adapt a simulation-initialized policy on hardware presents some difficulties (\Cref{fig:overview}).  
+A common obstacle is that, to speed up learning in simulation, the reward and critic often use observations that contain privileged information unavailable on hardware, such as base velocity and contact forces~\cite{Hwangbo_2019,Miki_2022}. In this work, the actor, critic, and reward use observations that are available both in simulation and on hardware. 
+Second, the value function might not translate well between simulation and hardware. A critic trained in simulation can give misleading policy updates after the dynamics change~\cite{as2026whatmatters, nikishin2022primacy}. 
  
 
-\begin{figure}[t]
+\begin{figure}[ht]
     \centering
     \includegraphics[width=1.0\linewidth]{figures/first_figure.png}
     \caption{\textbf{Learning in simulation and continuing to learn on hardware.}
- Left: Algorithm structure. Middle Top: Open Ant~\cite{lupu2026openant} walks back and forth inside a circle. Middle Bottom: electric crane~\cite{das2026safepayloadtransfershipmounted} tracks target with payload. Right Top: HighTorque Mini Pi. Right Bottom: Gymnasium swimmer robot~\cite{towers2025gymnasiumstandardinterfacereinforcement}. The policy and value function are first learned in simulation and then on hardware starting from the simulation initialization.}
+ Left: learning pipeline. Simulation observations and rewards are stored in a replay buffer as they arrive, and that buffer is used to update the actor and critic. The learned weights and buffer are then loaded on hardware, and the same networks keep learning from real-world experience, with new real-world experiences added to the same buffer.
+ Middle top: Open Ant~\cite{lupu2026openant} performs a continuing back-and-forth task inside a circle, in simulation and on hardware.
+ Middle bottom: an electric crane~\cite{das2026safepayloadtransfershipmounted} tracks a moving payload target. The crane experiments in this paper are simulation-only; hardware validation of the crane is not part of this paper.
+ Right top: HighTorque Mini Pi walks forward after a change in mass and friction.
+ Right bottom: the Gymnasium swimmer~\cite{towers2025gymnasiumstandardinterfacereinforcement} swims forward after a change in mass, density, and viscosity. \sorina{remove motor heatup, instead of algo, call learning pipeline}}
     \label{fig:overview}
 \end{figure}
+\FloatBarrier
 
-Existing methods apply procedural fixes rather than architectural changes in the RL algorithm  to enable learning online from a previously-trained initialization. For example, common choices are to freeze the critic learning for a fixed number of steps when starting the hardware deployment, lower the learning rate at deployment, reset the optimizer state, retain simulated transitions in a replay buffer, or confine the update to a low dimensional latent variable~\cite{wu2025simlauncher, as2026whatmatters}. Each choice introduces parameters that require retuning for every new robot. Instead, we investigate algorithms and methodologies that do not require further changes between simulation and hardware.
+Existing methods apply procedural fixes rather than architectural changes in the RL algorithm  to enable learning online from a previously-trained initialization. For example, common choices are to freeze the critic learning for a fixed number of steps when starting the hardware deployment, lower the learning rate at deployment, reset the optimizer state, retain simulated transitions in a replay buffer, or confine the update to a low dimensional latent variable~\cite{wu2025simlauncher, as2026whatmatters}. Each choice introduces parameters that require retuning for every new robot. Instead, we study Maximum a Posteriori Policy Optimization (MPO) and its distributional variants as the continued-learning method, with no further changes between simulation and hardware.
 
-\vspace{-0.3cm}
+
 \paragraph{Contributions}
-We thus formulate simulation-to-online RL as learning continuously across changed environment dynamics with three requirements: sample efficiency, no transfer-learning heuristics, and no procedural or parameter change upon transfer, allowing Sim 1 networks and buffer to naturally adapt in the new environment. The contribution of this paper: 
+The goal is for a policy learned in simulation to keep learning after the environment dynamics change. The method should be sample efficient, use no transfer-learning heuristics, and keep the same procedure and parameters after transfer, so that networks learned in one environment can adapt in the next. The contributions of this paper are: 
 \begin{enumerate}
-    \item We implement multiple {\em Maximum a posteriori Policy Optimization} (MPO) variants and demonstrate continual learning across simulation and hardware settings (\Cref{fig:mpo_empo_sim}, \Cref{fig:swimmer_sim}, \Cref{fig:minipi-sim}). 
-    \item We introduce {\em Quantile-DMPO}, a new MPO variant that learns a non-fixed return distribution via a quantile-regression critic, reducing the need to specify return bounds in the existing C51-critic MPO, and demonstrate its superior learning capabilities in continual learning (\Cref{fig:qdmpo-mpo-minipi-compare}, \Cref{fig:qdmpo-mpo-swimmer-compare}).
-    \item We identify algorithmic architectures of MPO that are critical to continual learning under changed environment dynamics (\Cref{fig:implementation-and-alg-ablation}, \Cref{fig:architecture-mpo}).   
+    \item We implement multiple {\em Maximum a posteriori Policy Optimization} (MPO) variants and demonstrate continual learning across simulation and hardware settings (\Cref{fig:mpo_empo_sim,fig:swimmer_sim,fig:minipi-sim}). 
+    \item We introduce {\em Quantile-DMPO}, an MPO variant that learns a non-fixed return distribution via a quantile-regression critic, reducing the need to specify return bounds in the existing C51-critic MPO, and demonstrate its superior learning capabilities in continual learning (\Cref{fig:qdmpo-mpo-minipi-compare,fig:qdmpo-mpo-swimmer-compare}).
+    \item We identify algorithmic architectures of MPO that are critical to continual learning under changed environment dynamics (\Cref{fig:architecture-mpo,fig:implementation-and-alg-ablation}).   
 \end{enumerate}
 
 
-
-
-% \subsection{Paper Structure}
-% The remainder of the paper is organized as follows. \Cref{sec:related_work} reviews prior work on learning directly on hardware and continuing reinforcement learning from simulation initialization. Section~\ref{sec:methods} introduces MPO and the critic variants considered in this work. 
-% Section~\ref{sec:results} describes and presents findings from the experiments performed both in simulation and hardware. Section~\ref{sec:limitations} discusses the limitations of the approach, and Section~\ref{sec:conclusions} concludes the paper.
-% %\sorinacomment{Mathieu, Serena, please  update this before submission}
-
-
-%\paragraph*{Notations}
-%All matrices and vectors
-%are written in bold.
-
-
 \section{Related Work}\label{sec:related_work}
-%Our work aligns with what is currently referred to as continual reinforcement learning in the literature. 
-% However, we deliberately avoid this terminology throughout the paper, as reinforcement learning is inherently designed to be continual and therefore does not require a separate designation.
 
-% \proposestuff[HW]{%
-% Our work aligns with what is currently referred to as continual reinforcement learning in the literature. 
-% However, we deliberately avoid this terminology throughout the paper, as reinforcement learning is inherently designed to be continual and therefore does not require a separate designation.
-% }{%
-% Our work focuses on a particular continual learning problem, stretching beyond the static Markov Decision Process framework encountered in reinforcement learning.
-% In sum, we are interested in deriving a single learning algorithm that can overcome online distribution shift in the environment---say, transferring from simulation to the real world, which may itself be nonstationary---and which continuously leverages its online interactions to improve its performance.
-% }
-% \harleycomment{This sounds like a really risky statement. Doina Precup and some of my Mila friends would probably take offense to this. Not sure if this is a hill you want to die on. People take the distinction of continual RL from regular RL very seriously, e.g. \url{https://arxiv.org/abs/2307.11046}.}
+\sorina{Serena, before I check this, can u incorporate the suggestions from openreview}
+\sorina{
+    The related-work discussion is limited. The authors could discuss LG-SAIL [1], Continual World [2], and plasticity injection [3] to clarify how the within-task adaptation studied here relates to skill acquisition, transfer across sequential tasks, and maintaining learning capacity. This would better position the contribution within broader continual learning research.
+[1] Cheng et al. Continual Robot Learning via Language-Guided Skill Acquisition. TMLR, 2026.
+[2] Wołczyk et al. Continual World: A Robotic Benchmark for Continual Reinforcement Learning. NeurIPS, 2021.
+[3] Nikishin et al. Deep Reinforcement Learning with Plasticity Injection. NeurIPS, 2023.
+}
 
 \paragraph{Learning directly on hardware from scratch}
 Learning policies directly on hardware avoids the sim-to-real gap because the agent learns under the true system dynamics~\cite{lupu2026openant, Tedrake2005LearningTW}.
 Prior work enabling bipedal robots to walk in 20 minutes on hardware noted that nonlinearities in contact forces are hard to model, which makes a simulation-optimized controller unlikely to perform well on the real robot~\cite{Tedrake2005LearningTW}. World model frameworks like DayDreamer have also been developed to allow real-environment planning and interactions, such that learned behaviors are directly applicable to the real world and simulator inaccuracies are avoided ~\cite{wu2022daydreamerworldmodelsphysical}.
 However, learning from scratch on a real robot is rarely practical~\cite{as2026whatmatters}, often necessitating human supervision to recover from failures~\cite{sharma2023autonomous} and external tracking to compute reward signals, which could be inaccurate~\cite{dulac2021challenges}. Furthermore, physical exploration of optimal policies can damage the hardware~\cite{tan2018simtoreal, zamfirache2024adaptive}.
 
-\vspace{-0.3cm}
 \paragraph{Learning on hardware from initialization in simulation}
 
 An approach to reduce hardware degradation while permitting learning adaptation to hardware is to learn a policy in simulation, then have the policy continue learning on hardware. Existing on-policy RL methods such as Proximal Policy Optimization (PPO) have demonstrated this capability, yet they are sample-inefficient, and their fine-tuning can require hours of hardware learning that risk damage~\cite{daneshmand2026slowrlsafelowrankadaptation}. Off-policy algorithms serve as a sample-efficient alternative capable of leveraging historical transitions during training, yet empirically, these simulation-trained policies often collapse once transferred to hardware. ~\cite{as2026whatmatters} proposed a recipe to modify the implementation details for off-policy Actor-Critic that involves tuning the replay buffer and actor-critic synchronization.
+
+\sorina{from reviewers: L85 "..these simulation-trained policies often collapse once transferred to hardware." - That is not accurate, SOTA algorithms can handle the sim-to-real gap pretty well.}
 
 \paragraph{Continual Learning}
 This sim-to-online approach fits under continual learning (CL) research, an area focused on building algorithms that handle non-stationarity. Existing CL methods emphasize on preventing catastrophic forgetting of the past, for example by limiting network plasticity, but this is at the expense of forward transfer objectives more relevant for performance in the present environment~\cite{wołczyk2021continualworldroboticbenchmark}. By keeping the task definition constant while changing the environment dynamics, our paper studies within-task adaptation of a trained policy, and thus follows the forward transfer learning objective of CL. 
@@ -216,23 +208,6 @@ This objective is further useful in language-model-guided skill acquisition fram
 
 \paragraph{Plasticity in RL}
 In Deep RL, ~\cite{nikishin2022primacy} discusses the primacy bias, the tendency to rely and overfit on early data in deep RL, which damages later learning, and proposes to periodically reset part of the agent~\cite{igl2021transientnonstationaritygeneralisationdeep} proposes to iteratively perform network distillation. Lastly, ~\cite{nikishin2023deepreinforcementlearningplasticity} proposes injecting plasticity to the neural networks for enabling learning from new data. These works study adjustments at the neural network level to permit continual learning capabilities, whereas our work aims at identifying RL algorithmic components while not making such neural network adjustments. 
-
-
-
-
-
- % {\color{red}talk about RMA (rapid motor adaptation)}
-
-% \subsection{RL finetuning of VLAs on Hardware}
-% {\color{purple}
-% Topic Sentence 3: RL finetuning of VLAs (maybe)
-% }
-% More recently, methods emerge that combine the fast execution and task-learning of RL with the generalizability of vision-language-action (VLA) models. Xu et al. (https://arxiv.org/html/2604.23073v1) integrates a lightweight online RL policy with a pre-trained VLA, and demonstrates high-performance robot manipulation within hours of online training, but it necessitates training the VLA with an RL token representation. Furthermore, Guo et al.(10.1109/ICRA55743.2025.11127299.) found that directly applying RL to large VLA models without tuning of the VLA can lead to training instability. More generally, online RL processes can be extremely unstable when applied to large neural networks. (source 18, 19, 20)
-% This approach in-fact uses an actor-critic framework similar in spirit to KL-regularized RL methods like MPO, but instead constraints the actor by a VLA reference chunk. However, this approach neccessitates a VLA pretrained with an RL token representation. This paper thus explores the capabilities for a pure RL approach of actor-critic online learning, with no pretrained foundation model priors.
-
-% \subsection{Plasticity in Deep Reinforcement Learning}
-% This paper uses deep learning for function approximations, inheriting its known short comings during learning. Neural network loss of plasticity and catastrophic forgetting are two core problems that impact our scenario. Deep learning is used in two phases: first a training stage where the weights change, and second, an inference stage where the weights are frozen. ~\cite{dohare2024plasticity} show that under standard practices, if the second stage is instead another learning phase, performance degrades until the network learns no better than a linear model~\cite{dohare2024plasticity}. Two findings have a strong impact on our scenario. First, when friction between an ant's feet and the floor changes at a set rate, PPO adapts to the first change and performs worse at each subsequent one~\cite{dohare2024plasticity,schulman2017proximalpolicyoptimizationalgorithms}; this is typically an environment change the agent might see when leaving the simulator. Second, value-based agents cycling through Atari games lose the ability to learn good policies, as the active neurons of the value network grow sparser, the gradients vanish~\cite{abbas2023lossplasticitycontinualdeep}. This shows that not only does the policy deal with these deep learning bottlenecks but the critic network does as well. Three key parameters to keep track of: neurons become dormant, the average weight magnitude grows and the effective rank of the representation drops~\cite{dohare2024plasticity, sokar2023dormant, lyle2023understandingplasticityneuralnetworks}. With this information, we can see that after a long simulation training run, the policy and critic reach hardware in a state where further learning is low. Simulation training carries a cost as well as a benefit: a longer run yields a policy that transfers better on its first deployment but a network that adapts more slowly afterwords.
-% \mathieucomment{Should it be mentioned that we are not tackling the deep learning bottlenecks?}
 
 
 \section{Methods}\label{sec:methods}
@@ -276,59 +251,8 @@ $Q_{{\boldsymbol{\theta}'_i}}(\vs, \va; \boldsymbol{\phi}'_i)$ & Target action-v
 \end{table}
 
 \subsection{Algorithm}\label{sec:algorithm}
-% MPO uses the probabilistic inference formulation~\cite{DBLP:journals/corr/abs-1805-00909}, which casts the RL problem (finding a policy which maximizes expected return) as that of inference in a particular
-% probabilistic model~\cite{DBLP:journals/corr/abs-1806-06920}\harleycomment{As discussed offline, this isn't quite correct, I can try to fix this up shortly.}. For this, a likelihood function is constructed as
-% \begin{equation}\label{eq:optimality}
-% p(O=1 \mid \tau) \propto \exp \left(\sum_t r_t / \alpha\right),
-% \end{equation}
-% with $\alpha$ a temperature parameter and $r_t$ the reward at time $t$.
-% \harleycomment{\eqref{eq:optimality} applies specifically to the special case where the reference policy / prior over actions is uniform, which is not the case in MPO.}
-% Intuitively, $O$ can be interpreted as the event of obtaining maximum reward
-% by choosing an action; or the event of succeeding at the RL task [].
-% by choosing an action and $\tau $ as a Markov sequence defined above.
-
-% {\color{purple}
-% Topic Sentence 2: Show how the problem formulation related to the standard maximizing reward formulation.
-% }
-
-
-% Next, we show the equivalence of the conventional formulations of RL and the inference problem formulation.
-% \begin{proposition}\label{prop:finite_horizon}
-%     A finite-horizon undiscounted return formulation can be cast as inference problem by constructing
-% a suitable probabilistic model via a likelihood function 
-
-% with $\alpha$ a temperature parameter, $O$ as the event of obtaining maximum reward
-% by choosing an action and $\tau $ as a Markov sequence defined above.
-% \end{proposition}
-% \begin{proof}
-
-% \end{proof}
-
-% \begin{remark}
-% In the case of~\Cref{prop:finite_horizon} for discounted return, 
-% \end{remark}
-
-% \subsection{Maximum Aposteriori Policy Optimization}
-
 
 Inspired by the (variational) Expectation-Maximization (EM) algorithm and its accompanying monotonic likelihood improvement properties, MPO alternates between variational inference of an optimal trajectory distribution $q$ (the E step) and policy distillation towards this distribution (the M step), yielding a similar monotone improvement guarantee~\cite{10.1111/j.2517-6161.1977.tb01600.x}.
-
-% The connection between MPO and EM is as follows: the ``latent variable'' is the desired event of optimality, $O=1$, whose likelihood under a policy $\pi_\theta$ is defined as in~\eqref{eq:optimality}, while the ``observed data'' is the trajectory $\tau$. 
-% Since computing $\log p_{\pi_\theta}(O=1)$ is intractable to maximize directly, MPO instead introduces a variational (auxiliary) distribution $q(\va \mid \vs)$ over actions and optimizes the evidence lower bound (ELBO) as follows
-% \begin{equation}\label{eq:J_q_pi}
-% \begin{aligned}
-% \log p_\pi(O=1) & =\log \int p_\pi(\tau) p(O=1 \mid \tau) d \tau \\ & \geq \int q(\tau)\left[\log p(O=1 \mid \tau)+\log \frac{p_\pi(\tau)}{q(\tau)}\right] d \tau \\
-% & =\mathbb{E}_q\left[\sum_t r_t / \alpha\right]-\operatorname{KL}\left(q(\tau) \| p_\pi(\tau)\right) \\
-% & =\mathcal{J}(q, \pi),
-% \end{aligned}
-% \end{equation}
-% where $p_\pi$ is the trajectory distribution induced by policy $\pi(a \mid s)$ and $q(\tau)$ is an auxiliary distribution over trajectories.
-% We note that $Q$ is conventionally used to denote the action-value function in reinforcement learning and should not be confused with lower-case $q$.
-% Like in the EM algorithm, MPO alternates between two steps: The E-step optimizes $J$ in~\eqref{eq:J_q_pi} with respect to $q$. 
-% The M-step then updates the parametric policy in a supervised learning step using the
-% reweighted state-action samples from the E-step as targets.
-
-
 
 There are two principal components of MPO: (1) policy evaluation, whereby the value function $Q$ of the current policy is estimated, and (2) policy improvement, whereby the policy $\pi$ is optimized via the E- and M-step.
 The main quantities of MPO appearing in this section are summarized in~\Cref{tab:notation}.
